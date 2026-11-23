@@ -42,6 +42,7 @@ export type PaneValues = {
 	rain: Rain;
 	hint: string;
 	tabKeys: string;
+	hideKey: string;
 	onToggle: () => unknown;
 	list: AgentRow[];
 	runs: SkillRun[];
@@ -71,6 +72,7 @@ export const paneView = ({
 	rain,
 	hint,
 	tabKeys,
+	hideKey,
 	onToggle,
 	list,
 	runs,
@@ -533,10 +535,16 @@ export const paneView = ({
 						<Text color={C.subtext}> tabs</Text>
 					</Text>
 				)}
+				{hideKey !== "" && (
+					<Text>
+						{keycap(hideKey)}
+						<Text color={C.subtext}> hide all</Text>
+					</Text>
+				)}
 				{keycap(`/${PANE} help`)}
 			</Box>
 			{/* hint falls back to the slash command while no key is bound */}
-			{(hint === `/${PANE}` || tabKeys === "") && (
+			{(hint === `/${PANE}` || tabKeys === "" || hideKey === "") && (
 				<Box flexDirection="column" paddingX={1}>
 					<Text color={C.yellow}>
 						{
@@ -549,6 +557,11 @@ export const paneView = ({
 					{hint === `/${PANE}` && (
 						<Text color={C.subtext}>
 							{`  "Chat": "ctrl+x s": "command:${PANE}"`}
+						</Text>
+					)}
+					{hideKey === "" && (
+						<Text color={C.subtext}>
+							{'  "Chat": "ctrl+x h": "command:panes"'}
 						</Text>
 					)}
 					{tabKeys === "" && (

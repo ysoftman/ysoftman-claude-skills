@@ -42,6 +42,7 @@ Claude Code 2.1.299 에서 확인했다.
 - `/rule-guard list`: 룰마다 id, 상태(on / off / 설정 안 됨), 이 세션 차단 횟수, 설명을 표로 보여 준다. lint 대기 파일이 있으면 목록도 보여 준다. settings 에 hook 이 있으면 hook 사용 현황(아래)도 보여 준다.
 - `/rule-guard off <id>`, `/rule-guard on <id>`: 이 세션 동안만 끄고 켠다. 잘못된 id 면 사용 가능한 id 를 알려 준다.
 - `/rule-guard help`: 사용법. 단축키가 없으면 설정 방법도 보여 준다.
+- `/panes`: 모든 mod 패널을 한꺼번에 숨기고, 다시 실행하면 숨기기 전에 열려 있던 패널만 다시 연다. 엔진에 패널 열 전체를 숨기는 action 이 없고 plugin 은 자기 패널만 닫을 수 있어서, 패널을 가진 mod(summary, rule-guard)가 각자 `/panes` 를 hook 해 실행마다 숨기기와 보이기를 번갈아 한다. 단축키(`ctrl+x h`)로 쓰라고 둔 명령이라 출력은 남기지 않는다.
 
 모델은 슬래시 명령을 실행할 수 없어서 룰을 끄는 건 사용자만 할 수 있다. 예를 들어 호환성 문제로 npm 이 꼭 필요하면 `/rule-guard off bun-over-npm` 으로 끈다. 끈 상태와 차단 횟수는 `/reload-plugins` 를 해도 세션 동안 유지되고, 새 세션에서는 다시 모두 켜진다.
 
@@ -69,7 +70,8 @@ Claude Code 2.1.299 에서 확인했다.
     {
       "context": "Chat",
       "bindings": {
-        "ctrl+x r": "command:rule-guard"
+        "ctrl+x r": "command:rule-guard",
+        "ctrl+x h": "command:panes"
       }
     },
     {
@@ -88,6 +90,7 @@ Claude Code 2.1.299 에서 확인했다.
 - 다른 키에 묶어도 된다. 힌트 줄·패널·`help`·명령 목록 안내가 그 키를 따른다.
 - 바인딩이 있으면 프롬프트 아래 힌트 줄 끝에 `ctrl+x r rule-guard` 가 보인다.
 - 빠진 바인딩이 있으면 패널 하단에 넣을 줄과 함께 설정 안내가 나온다. Claude 에게 "rule-guard mod README 대로 단축키 설정해줘" 라고 하면 위 바인딩을 대신 넣어 준다.
+- `ctrl+x h` 는 `/panes` 로 모든 mod 패널을 한꺼번에 숨기고 다시 보인다. 묶으면 패널 하단에 `hide all` 로 보인다.
 - 패널 탭 이동은 엔진 action `pane:previous`/`pane:next` 를 `"Global"` 블록에 묶는다(예: `"ctrl+<": "pane:previous"`, `"ctrl+>": "pane:next"`, 터미널에 따라 `ctrl+shift+,`/`ctrl+shift+.` 도 함께). 묶으면 패널 하단에 `tabs` 로 보인다.
 - 엔진 action 을 빌리지 않으므로 diff 패널과 겹치지 않는다.
 

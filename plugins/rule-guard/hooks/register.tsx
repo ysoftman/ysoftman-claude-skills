@@ -27,6 +27,14 @@ const chord = atom({ plugin: "rule-guard", key: "chord" } as const, "");
 
 const tabs = atom({ plugin: "rule-guard", key: "tabs" } as const, "");
 
+const hideKey = atom({ plugin: "rule-guard", key: "hideKey" } as const, "");
+
+// /panes 로 모든 mod 패널을 숨긴 동안: 보일 때 null, 숨겼으면 이 패널이 열려 있었는지
+const panesHidden = atom(
+	{ plugin: "rule-guard", key: "panesHidden" } as const,
+	null,
+);
+
 // a reload raises session.start again, so the pane opens on its own only once
 const autoOpened = atom(
 	{ plugin: "rule-guard", key: "autoOpened" } as const,
@@ -237,9 +245,10 @@ const width = (s: string) =>
 
 const pad = (s: string, n: number) => s + " ".repeat(Math.max(0, n - width(s)));
 
-const usage = (key: string, tabKeys: string) =>
+const usage = (key: string, tabKeys: string, hide: string) =>
 	[
 		`/rule-guard             패널 열기/닫기${key === "" ? "" : ` (${key})`}`,
+		`/panes                  모든 mod 패널 한꺼번에 숨기기/보이기${hide === "" ? "" : ` (${hide})`}`,
 		"/rule-guard list        룰 목록, on/off, 이 세션 차단 횟수, hook 사용 현황",
 		...(tabKeys === "" ? [] : [`${pad(tabKeys, 24)}이전/다음 패널 탭`]),
 		"/rule-guard off <id>    이 세션 동안 룰 끄기",
@@ -249,13 +258,18 @@ const usage = (key: string, tabKeys: string) =>
 		`id: ${RULES.map((r) => r.id).join(", ")}`,
 		"끄기는 이 세션에만 적용된다. 모델은 슬래시 명령을 실행할 수 없어 사용자만 바꿀 수 있다.",
 		"banned-words 는 settings.json 의 pluginConfigs 나 /config 에서 rule-guard 의 bannedWords, bannedPaths(쉼표 구분)를 넣어야 동작한다.",
-		...(key !== "" && tabKeys !== ""
+		...(key !== "" && tabKeys !== "" && hide !== ""
 			? []
 			: [
 					"",
 					'단축키는 mod 가 등록하지 않는다. Claude 에게 "rule-guard mod README 대로 단축키 설정해줘" 라고 하거나 ~/.claude/keybindings.json 에 직접 추가한다(기존 블록에 합친다):',
 					...(key === ""
 						? [`  "Chat":   "ctrl+x r": "command:rule-guard"   패널 열기/닫기`]
+						: []),
+					...(hide === ""
+						? [
+								'  "Chat":   "ctrl+x h": "command:panes"   모든 mod 패널 숨기기/보이기',
+							]
 						: []),
 					...(tabKeys === ""
 						? [
@@ -293,6 +307,10 @@ const syncChord = async ($: EngineInterface) => {
 		.join(" ");
 	if ((await read($, tabs)) !== tabKeys) {
 		await update($, tabs, () => tabKeys);
+	}
+	const hide = keyOf("command:panes");
+	if ((await read($, hideKey)) !== hide) {
+		await update($, hideKey, () => hide);
 	}
 	return key;
 };
@@ -562,7 +580,18 @@ export const register: Register = (on, options) => {
 				await $.ui.open({ id: PANE, title: PANE, columns: 44 });
 			}
 		}
-		return next(e);
+		const started = await next(e);
+		// 패널을 가진 mod 는 모두 next 다음에 /panes 를 등록한다: next 다음
+		// 코드가 가장 먼저 도는 가장 안쪽 mod 가 갖고, 나머지는 거부된다
+		const hide = await read($, hideKey);
+		await $.command
+			.register({
+				name: "panes",
+				description: `모든 mod 패널 한꺼번에 숨기기/보이기${hide === "" ? "" : ` (${hide})`}`,
+				immediate: true,
+			})
+			.catch(() => undefined);
+		return started;
 	}).catch((_, e, next) => next(e));
 
 	// records only: a failure is skipped and the module joins anyway
@@ -589,12 +618,14 @@ export const register: Register = (on, options) => {
 		if (verb === "list") {
 			return { text: await table($, isSet) };
 		}
+		const help = async () =>
+			usage(key, await read($, tabs), await read($, hideKey));
 		if (verb === "help") {
-			return { text: `\n${usage(key, await read($, tabs))}` };
+			return { text: `\n${await help()}` };
 		}
 		if (verb !== "on" && verb !== "off") {
 			return {
-				text: `알 수 없는 인자: ${e.args.trim()}\n\n${usage(key, await read($, tabs))}`,
+				text: `알 수 없는 인자: ${e.args.trim()}\n\n${await help()}`,
 			};
 		}
 		if (!RULES.some((r) => r.id === id)) {
@@ -609,6 +640,29 @@ export const register: Register = (on, options) => {
 		);
 		return { text: `${id}: 이 세션 동안 ${verb}` };
 	});
+
+	// 패널을 가진 mod 마다 /panes 를 hook 하고 실행마다 숨기기와 보이기를
+	// 번갈아 해서, 상태를 나누지 않고도 mod 끼리 맞물린다. pane 은 그 plugin
+	// 만 닫을 수 있다. 명령을 가진 가장 안쪽 mod 가 chain 을 끝낸다: 그 아래
+	// 엔진은 답한 hook 이 없다고 출력한다.
+	on("command.run", { command: "panes" }, async ($, e, next) => {
+		const was = await read($, panesHidden);
+		const isOpen = (await $.ui.panes()).some((p) => p.id === PANE);
+		if (was === null && isOpen) {
+			await $.ui.close({ id: PANE });
+		}
+		if (was === true && !isOpen) {
+			await toggle($);
+		}
+		await update($, panesHidden, () => (was === null ? isOpen : null));
+		const holder = (await $.command.list()).find(
+			(c) => c.name === "panes",
+		)?.plugin;
+		if (holder !== $.plugin.name) {
+			await next(e);
+		}
+		return {};
+	}).catch((_, e, next) => next(e));
 
 	on(
 		"ui.render",
@@ -649,6 +703,7 @@ export const register: Register = (on, options) => {
 		const modList = await modsOf($);
 		const key = await read($, chord);
 		const tabKeys = await read($, tabs);
+		const hide = await read($, hideKey);
 		const columns = Math.max(30, e.props.bodyColumns);
 		const evWidth = Math.max(0, ...hooks.map((hook) => width(hook.event)));
 		const idWidth = Math.max(...rules.map((r) => width(r.id)));
@@ -793,9 +848,15 @@ export const register: Register = (on, options) => {
 							<Text color={C.subtext}> tabs</Text>
 						</Text>
 					)}
+					{hide !== "" && (
+						<Text>
+							{keycap(hide)}
+							<Text color={C.subtext}> hide all</Text>
+						</Text>
+					)}
 					{keycap("/rule-guard off|on <id>")}
 				</Box>
-				{(key === "" || tabKeys === "") && (
+				{(key === "" || tabKeys === "" || hide === "") && (
 					<Box flexDirection="column" paddingX={1}>
 						<Text color={C.yellow}>
 							{
@@ -808,6 +869,11 @@ export const register: Register = (on, options) => {
 						{key === "" && (
 							<Text color={C.subtext}>
 								{`  "Chat": "ctrl+x r": "command:rule-guard"`}
+							</Text>
+						)}
+						{hide === "" && (
+							<Text color={C.subtext}>
+								{'  "Chat": "ctrl+x h": "command:panes"'}
 							</Text>
 						)}
 						{tabKeys === "" && (

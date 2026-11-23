@@ -51,7 +51,10 @@ const bindChord = (on: On) => {
 						bindings: [
 							{
 								context: "Chat",
-								bindings: { "ctrl+x s": "command:summary" },
+								bindings: {
+									"ctrl+x s": "command:summary",
+									"ctrl+x h": "command:panes",
+								},
 							},
 							{
 								context: "Global",
@@ -79,7 +82,14 @@ const RTK_PROJECT =
 const setup = async (
 	$: Engine,
 	on: On,
-	start: { status?: string; gh?: Partial<Gh>; ps?: string; rtk?: string } = {},
+	start: {
+		status?: string;
+		gh?: Partial<Gh>;
+		ps?: string;
+		rtk?: string;
+		// the plugin holding /panes
+		holder?: string;
+	} = {},
 ) => {
 	const clock = mock.clock(on, { now: 1_000_000 });
 	const live: Record<string, AgentStatus> = {};
@@ -181,11 +191,19 @@ const setup = async (
 		};
 	});
 	on("command.list", () => ({
-		value: ["jira", "commit"].map((name) => ({
-			name,
-			description: "",
-			source: "user" as const,
-		})),
+		value: [
+			...["jira", "commit"].map((name) => ({
+				name,
+				description: "",
+				source: "user" as const,
+			})),
+			{
+				name: "panes",
+				description: "",
+				source: "plugin" as const,
+				plugin: start.holder ?? "summary",
+			},
+		],
 	}));
 	const ai: { text?: string; prompt?: string } = { text: "summary pane 커밋" };
 	const usage = {
@@ -1355,6 +1373,7 @@ test("/summary help tells how to bind a shortcut while none is bound", async ($,
 	// the pane footer says how to set the shortcuts up, Claude included
 	expect(await shows(/^⚠ shortcuts not set · you can ask Claude/)).toBe(true);
 	expect(await shows(/"Chat": "ctrl\+x s": "command:summary"/)).toBe(true);
+	expect(await shows(/"Chat": "ctrl\+x h": "command:panes"/)).toBe(true);
 	expect(await shows(/"Global": "ctrl\+<": "pane:previous"/)).toBe(true);
 	const { text } = await $.command.run({
 		command: "summary",
@@ -1366,6 +1385,7 @@ test("/summary help tells how to bind a shortcut while none is bound", async ($,
 		'Ask Claude "set up shortcuts per the summary mod README"',
 	);
 	expect(text).toContain('"ctrl+x s": "command:summary"');
+	expect(text).toContain('"ctrl+x h": "command:panes"');
 	expect(text).toContain('"ctrl+<": "pane:previous", "ctrl+>": "pane:next"');
 	expect(panes).toEqual([]);
 });
@@ -1381,8 +1401,13 @@ test("/summary help names the bound key and leaves the setup out", async ($, on)
 		/^\/summary {2}open or close the summary pane \(ctrl\+x s\)$/m,
 	);
 	expect(text).toMatch(/^ctrl\+< ctrl\+> {2}previous\/next pane tab$/m);
+	expect(text).toMatch(
+		/^\/panes {2}hide or show every mod pane at once \(ctrl\+x h\)$/m,
+	);
 	expect(text).not.toContain("keybindings.json");
 	expect(await shows(/shortcuts not set/)).toBe(false);
+	expect(await shows(/^ ctrl\+x h $/)).toBe(true);
+	expect(await shows(/^ hide all$/)).toBe(true);
 });
 
 test("the pane footer names the keys bound to pane:previous and pane:next", async ($, on) => {
@@ -1400,8 +1425,9 @@ test("the pane footer names the keys bound to pane:previous and pane:next", asyn
 	const { shows } = await setup($, on);
 	expect(await shows(/^ ctrl\+< ctrl\+> $/)).toBe(true);
 	expect(await shows(/^ tabs$/)).toBe(true);
-	// only the toggle key is still missing, so only its line is suggested
+	// only the toggle and hide keys are still missing, so only their lines
 	expect(await shows(/"Chat": "ctrl\+x s"/)).toBe(true);
+	expect(await shows(/"Chat": "ctrl\+x h"/)).toBe(true);
 	expect(await shows(/"Global": "ctrl\+<"/)).toBe(false);
 });
 
@@ -1461,6 +1487,50 @@ test("/summary opens and closes the pane without a keybinding", async ($, on) =>
 		(await $.command.run({ command: "summary", args: "" } as never)).text,
 	).toBeUndefined();
 	expect(panes).toEqual([]);
+});
+
+test("/panes hides the pane and shows it again only if it was open", async ($, on) => {
+	// below every hook the engine prints that no hook answered
+	let unanswered = 0;
+	on("command.run", { command: "panes" }, () => {
+		unanswered++;
+		return { text: "unanswered" };
+	});
+	const { panes } = await setup($, on);
+	const toggle = () => $.command.run({ command: "summary", args: "" } as never);
+	const hideAll = async () =>
+		(await $.command.run({ command: "panes", args: "" } as never)).text;
+	await toggle();
+	expect(panes).toEqual(["summary"]);
+	// no text, so a "command:panes" shortcut leaves nothing in the transcript
+	expect(await hideAll()).toBeUndefined();
+	expect(panes).toEqual([]);
+	expect(await hideAll()).toBeUndefined();
+	expect(panes).toEqual(["summary"]);
+	// closed before the hide, it stays closed on the show
+	await toggle();
+	await hideAll();
+	await hideAll();
+	expect(panes).toEqual([]);
+	// opened by hand while hidden, the show leaves it open
+	await hideAll();
+	await toggle();
+	await hideAll();
+	expect(panes).toEqual(["summary"]);
+	expect(unanswered).toBe(0);
+});
+
+test("/panes passes the run on while another mod holds it", async ($, on) => {
+	let passed = 0;
+	on("command.run", { command: "panes" }, () => {
+		passed++;
+		return {};
+	});
+	const { panes } = await setup($, on, { holder: "rule-guard" });
+	await $.command.run({ command: "summary", args: "" } as never);
+	await $.command.run({ command: "panes", args: "" } as never);
+	expect(panes).toEqual([]);
+	expect(passed).toBe(1);
 });
 
 test("the toggle hint names the chord bound to command:summary", async ($, on) => {

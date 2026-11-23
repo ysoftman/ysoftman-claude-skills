@@ -12,6 +12,8 @@ declare module "claude-code" {
 			pending: string[];
 			chord: string;
 			tabs: string;
+			hideKey: string;
+			panesHidden: boolean | null;
 			autoOpened: boolean;
 		};
 	}

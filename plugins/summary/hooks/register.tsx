@@ -68,6 +68,14 @@ const chord = atom({ plugin: "summary", key: "chord" } as const, "");
 
 const tabs = atom({ plugin: "summary", key: "tabs" } as const, "");
 
+const hideKey = atom({ plugin: "summary", key: "hideKey" } as const, "");
+
+// /panes hid every mod pane: null while shown, else whether this one was open
+const panesHidden = atom(
+	{ plugin: "summary", key: "panesHidden" } as const,
+	null,
+);
+
 // a reload raises session.start again, so the pane opens on its own only once
 const autoOpened = atom(
 	{ plugin: "summary", key: "autoOpened" } as const,
@@ -612,6 +620,10 @@ const syncChord = async ($: EngineInterface) => {
 	if ((await read($, tabs)) !== tabKeys) {
 		await update($, tabs, () => tabKeys);
 	}
+	const hide = keyOf("command:panes");
+	if ((await read($, hideKey)) !== hide) {
+		await update($, hideKey, () => hide);
+	}
 	return key;
 };
 
@@ -636,12 +648,13 @@ const toggle = async ($: EngineInterface, root: string | undefined) => {
 
 const hintOf = (key: string) => key || `/${PANE}`;
 
-const usage = (key: string, tabKeys: string) =>
+const usage = (key: string, tabKeys: string, hide: string) =>
 	[
 		`/${PANE}  open or close the summary pane${key === "" ? "" : ` (${key})`}`,
+		`/panes  hide or show every mod pane at once${hide === "" ? "" : ` (${hide})`}`,
 		`/${PANE} help  this help`,
 		...(tabKeys === "" ? [] : [`${tabKeys}  previous/next pane tab`]),
-		...(key !== "" && tabKeys !== ""
+		...(key !== "" && tabKeys !== "" && hide !== ""
 			? []
 			: [
 					"",
@@ -650,6 +663,11 @@ const usage = (key: string, tabKeys: string) =>
 					...(key === ""
 						? [
 								`  "Chat":   "ctrl+x s": "command:${PANE}"   open/close the pane`,
+							]
+						: []),
+					...(hide === ""
+						? [
+								'  "Chat":   "ctrl+x h": "command:panes"   hide/show every mod pane',
 							]
 						: []),
 					...(tabKeys === ""
@@ -844,7 +862,18 @@ export const register: Register = (on) => {
 			immediate: true,
 		});
 
-		return next(e);
+		const started = await next(e);
+		// Every mod with a pane registers /panes after next: the innermost one,
+		// whose code after next runs first, holds it and the rest are refused.
+		const hide = await read($, hideKey);
+		await $.command
+			.register({
+				name: "panes",
+				description: `Hide or show every mod pane at once${hide === "" ? "" : ` (${hide})`}`,
+				immediate: true,
+			})
+			.catch(() => undefined);
+		return started;
 	});
 
 	on("agent.spawn", async ($, e, next) => {
@@ -1089,10 +1118,39 @@ export const register: Register = (on) => {
 
 	on("command.run", { command: PANE }, async ($, e) => {
 		if (e.args.trim() === "help") {
-			return { text: usage(await syncChord($), await read($, tabs)) };
+			return {
+				text: usage(
+					await syncChord($),
+					await read($, tabs),
+					await read($, hideKey),
+				),
+			};
 		}
 		// no text, so a "command:summary" shortcut leaves nothing in the transcript
 		await toggle($, root);
+		return {};
+	}).catch((_, e, next) => next(e));
+
+	// Each mod with a pane hooks /panes and the runs alternate hide and show,
+	// so the mods keep in step without sharing state. A pane is a plugin's own:
+	// no mod can close another's. The holder, innermost, ends the chain: below
+	// it the engine prints that no hook answered.
+	on("command.run", { command: "panes" }, async ($, e, next) => {
+		const was = await read($, panesHidden);
+		const isOpen = (await $.ui.panes()).some((p) => p.id === PANE);
+		if (was === null && isOpen) {
+			await $.ui.close({ id: PANE });
+		}
+		if (was === true && !isOpen) {
+			await toggle($, root);
+		}
+		await update($, panesHidden, () => (was === null ? isOpen : null));
+		const holder = (await $.command.list()).find(
+			(c) => c.name === "panes",
+		)?.plugin;
+		if (holder !== $.plugin.name) {
+			await next(e);
+		}
 		return {};
 	}).catch((_, e, next) => next(e));
 
@@ -1155,6 +1213,7 @@ export const register: Register = (on) => {
 			rain,
 			hint: hintOf(await read($, chord)),
 			tabKeys: await read($, tabs),
+			hideKey: await read($, hideKey),
 			onToggle: () => toggle($, root),
 			list: await read($, agents),
 			runs: await read($, skillRuns),

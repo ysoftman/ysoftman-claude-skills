@@ -61,7 +61,10 @@ const setup = async ($: Engine, on: On, failing: string[] = [], key = "") => {
 				bindings: [
 					{
 						context: "Chat",
-						bindings: { [key]: "command:rule-guard" },
+						bindings: {
+							[key]: "command:rule-guard",
+							"ctrl+x h": "command:panes",
+						},
 					},
 					{
 						context: "Global",
@@ -416,7 +419,8 @@ test("/rule-guard is registered with a help hint", async ($, on) => {
 
 test("bare /rule-guard toggles the pane and prints nothing", async ($, on) => {
 	const { specs, panes, pane } = await setup($, on);
-	expect(specs).toHaveLength(1);
+	// /rule-guard and the shared /panes
+	expect(specs).toHaveLength(2);
 	expect(specs[0]?.description).toMatch(/^rule-guard 패널 열기\/닫기 · list: /);
 	expect(await pane()).toBeUndefined();
 	expect(panes.isOpen).toBe(true);
@@ -527,6 +531,9 @@ test("a bound key shows in help, the command list and the hint line", async ($, 
 	const help = await rules("help");
 	expect(help).toContain("패널 열기/닫기 (ctrl+x r)");
 	expect(help).toMatch(/^ctrl\+< ctrl\+> +이전\/다음 패널 탭$/m);
+	expect(help).toMatch(
+		/^\/panes +모든 mod 패널 한꺼번에 숨기기\/보이기 \(ctrl\+x h\)$/m,
+	);
 	expect(help).not.toContain("keybindings.json");
 	for (const surface of ["terminal", "desktop"] as const) {
 		const ui = await $.ui.mount({
@@ -550,6 +557,7 @@ test("without a bound key help shows how to bind one", async ($, on) => {
 		'Claude 에게 "rule-guard mod README 대로 단축키 설정해줘"',
 	);
 	expect(help).toContain('"ctrl+x r": "command:rule-guard"');
+	expect(help).toContain('"ctrl+x h": "command:panes"');
 	expect(help).toContain('"ctrl+<": "pane:previous", "ctrl+>": "pane:next"');
 	expect(help).toMatch(/^\/rule-guard +패널 열기\/닫기$/m);
 	const ui = await $.ui.mount({
@@ -573,9 +581,76 @@ test("without a bound key help shows how to bind one", async ($, on) => {
 		await pane.find({ text: /"Chat": "ctrl\+x r": "command:rule-guard"$/ }),
 	).toBeDefined();
 	expect(
+		await pane.find({ text: /"Chat": "ctrl\+x h": "command:panes"$/ }),
+	).toBeDefined();
+	expect(
 		await pane.find({ text: /"Global": "ctrl\+<": "pane:previous"/ }),
 	).toBeDefined();
 	await pane.unmount();
+});
+
+test("/panes hides the pane and shows it again only if it was open", async ($, on) => {
+	// below every hook the engine prints that no hook answered
+	let unanswered = 0;
+	on("command.run", { command: "panes" }, () => {
+		unanswered++;
+		return { text: "unanswered" };
+	});
+	// this mod holds /panes, so it ends the chain
+	on("command.list", () => ({
+		value: [
+			{
+				name: "panes",
+				description: "",
+				source: "plugin" as const,
+				plugin: "rule-guard",
+			},
+		],
+	}));
+	const { panes, pane } = await setup($, on);
+	const hideAll = async () =>
+		(await $.command.run({ command: "panes", args: "" } as never)).text;
+	await pane();
+	expect(panes.isOpen).toBe(true);
+	// no text, so a "command:panes" shortcut leaves nothing in the transcript
+	expect(await hideAll()).toBeUndefined();
+	expect(panes.isOpen).toBe(false);
+	expect(await hideAll()).toBeUndefined();
+	expect(panes.isOpen).toBe(true);
+	// closed before the hide, it stays closed on the show
+	await pane();
+	await hideAll();
+	await hideAll();
+	expect(panes.isOpen).toBe(false);
+	// opened by hand while hidden, the show leaves it open
+	await hideAll();
+	await pane();
+	await hideAll();
+	expect(panes.isOpen).toBe(true);
+	expect(unanswered).toBe(0);
+});
+
+test("/panes passes the run on while another mod holds it", async ($, on) => {
+	let passed = 0;
+	on("command.run", { command: "panes" }, () => {
+		passed++;
+		return {};
+	});
+	on("command.list", () => ({
+		value: [
+			{
+				name: "panes",
+				description: "",
+				source: "plugin" as const,
+				plugin: "summary",
+			},
+		],
+	}));
+	const { panes, pane } = await setup($, on);
+	await pane();
+	await $.command.run({ command: "panes", args: "" } as never);
+	expect(panes.isOpen).toBe(false);
+	expect(passed).toBe(1);
 });
 
 test("/rule-guard and the pane show settings hooks and their runs", async ($, on) => {

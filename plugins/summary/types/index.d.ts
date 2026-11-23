@@ -132,6 +132,8 @@ declare module "claude-code" {
 			shown: boolean;
 			chord: string;
 			tabs: string;
+			hideKey: string;
+			panesHidden: boolean | null;
 			working: number;
 			tasks: BackgroundTask[];
 			crons: SessionCron[];
