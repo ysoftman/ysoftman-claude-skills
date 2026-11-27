@@ -128,7 +128,7 @@ Input: $ARGUMENTS
 - 승인된 코멘트 본문(`reviewer` finding 기반)과 접두어(`issue (blocking):` / `question:` / `suggestion (non-blocking):`)
 - suggestion 적용 시 대체 코드
 
-본문 구성의 구체 규칙(suggestion 우선, line 검증, checkout 금지, 본문 파일·반환 형식 등)은 **`reviewer` 에이전트 정의(`kit` 플러그인의 `agents/reviewer.md`)의 "코멘트 작성 위임" 섹션을 단일 출처**로 한다. 게시 명령과 게시 후 검증은 위 4번(메인 담당)이 단일 출처다. 스킬은 구성 규칙을 중복 기술하지 않으며, 위 입력만 전달하면 `reviewer`가 자신의 규칙대로 처리한다.
+본문 구성의 구체 규칙(suggestion 우선, line 검증, checkout 금지, 본문 파일·반환 형식 등)은 **`reviewer` 에이전트 정의(`ysoftman-agents` 플러그인의 `agents/reviewer.md`)의 "코멘트 작성 위임" 섹션을 단일 출처**로 한다. 게시 명령과 게시 후 검증은 위 4번(메인 담당)이 단일 출처다. 스킬은 구성 규칙을 중복 기술하지 않으며, 위 입력만 전달하면 `reviewer`가 자신의 규칙대로 처리한다.
 
 ## 사용 예시
 

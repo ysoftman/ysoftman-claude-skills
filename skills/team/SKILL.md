@@ -71,8 +71,6 @@ Input: $ARGUMENTS
 3. 없거나 역할상 재사용이 부적절하면 `Agent` 로 새로 만든다 (`name` 필수). 작업 유형이 아래에 해당하면 `general-purpose` 대신 해당 `subagent_type` 을 쓴다:
    - 코드 리뷰 / 변경사항 검토 → `ysoftman-agents:reviewer`
    - 웹 검색 / 라이브러리 비교 / 외부 문서 조회 → `ysoftman-agents:researcher`
-   - 오타 / 철자 / 네이밍 일관성 검사 → `ysoftman-agents:typo-checker`
-   - 의존성 보안 취약점 / CVE 검사 → `ysoftman-agents:vulnerability-package-checker`
 4. 소유권 표의 `teammate`·`status` 를 갱신한다 (`TaskUpdate` 가 있으면 `owner` 도 배정한다)
 
 `ListAgents` 를 한 번 확인한 뒤, 의존성 없는 subtask 들의 재사용 `SendMessage` 와 신규 `Agent` 호출을 모두 한 응답에 모아 동시에 시작한다. 하나씩 띄우고 결과를 기다리지 않는다.

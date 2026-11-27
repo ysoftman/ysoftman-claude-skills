@@ -7,7 +7,7 @@
     {
       "name": "ysoftman-agents",
       "source": "./plugins/ysoftman-agents",
-      "description": "Agents: reviewer, researcher, typo-checker, vulnerability-package-checker"
+      "description": "Agents: reviewer, researcher"
     },
     {
       "name": "rule-guard",
