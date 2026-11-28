@@ -15,7 +15,7 @@ import type {
 } from "../types";
 import { hhmm, nextFire } from "./cron";
 import { ago, elapsed, kilo, wrap } from "./format";
-import { historyBox, MARK } from "./history";
+import { clampScroll, historyBox, MARK, scrollTitle } from "./history";
 import { isMergeable } from "./pr";
 import type { Rain } from "./rain";
 import { RAIN, RAIN_ROWS, rainCells, rainMessage } from "./rain";
@@ -60,6 +60,10 @@ export type PaneValues = {
 	commands: CommandRun[];
 	historyAt: number;
 	onHistoryScroll: (by: number) => unknown;
+	cronsAt: number;
+	onCronsScroll: (by: number) => unknown;
+	mcpAt: number;
+	onMcpScroll: (by: number) => unknown;
 	// the commands list's first row in the tree as drawn, for the wheel
 	onHistoryTop: (row: number) => unknown;
 };
@@ -90,6 +94,10 @@ export const paneView = ({
 	commands,
 	historyAt,
 	onHistoryScroll,
+	cronsAt,
+	onCronsScroll,
+	mcpAt,
+	onMcpScroll,
 	onHistoryTop,
 }: PaneValues) => {
 	const { Box, Button, Link, Text } = els;
@@ -108,9 +116,11 @@ export const paneView = ({
 	];
 	const spark = marks.slice(-inner);
 	const longest = Math.max(1, ...spark.map((m) => m.ms));
-	// the crons the last stop reported, the first SHOWN of them drawn
-	const cronsShown = scheduled.slice(0, SHOWN);
-	const more = scheduled.length - cronsShown.length;
+	// the crons the last stop reported and the servers called, SHOWN of each
+	// drawn from where its box is scrolled
+	const cronsFrom = clampScroll(cronsAt, scheduled.length, SHOWN);
+	const cronsShown = scheduled.slice(cronsFrom, cronsFrom + SHOWN);
+	const mcpFrom = clampScroll(mcpAt, servers.length, SHOWN);
 	const turnStats =
 		marks.length === 0
 			? ""
@@ -180,13 +190,13 @@ export const paneView = ({
 	const workLines = work.map((w) => wrap(w.text ?? "summarizing…", inner - 2));
 	// The commands list's first row in the tree, for the wheel: the header and
 	// the rule a row each, the alerts box (two borders, a title, a row each),
-	// scheduled (two borders, a title, a row a cron, one for +N more) and recent
+	// scheduled (two borders, a title, a row a cron) and recent
 	// (two borders, a title, a row a summary line, one for each item's time),
 	// then the list's own top border and title.
 	onHistoryTop(
 		2 +
 			(warnings.length > 0 ? warnings.length + 3 : 0) +
-			(scheduled.length > 0 ? 3 + cronsShown.length + (more > 0 ? 1 : 0) : 0) +
+			(scheduled.length > 0 ? 3 + cronsShown.length : 0) +
 			3 +
 			(work.length === 0
 				? 1
@@ -250,15 +260,19 @@ export const paneView = ({
 				<Box
 					flexDirection="column"
 					borderStyle="round"
-					borderColor={C.surface1}
+					borderColor={C.lavender}
 					paddingX={1}
 				>
-					<Text>
-						<Text bold color={C.lavender}>
-							scheduled
-						</Text>
-						<Text color={C.overlay}>{`  ${scheduled.length}`}</Text>
-					</Text>
+					{scrollTitle({
+						els,
+						title: "scheduled",
+						color: C.lavender,
+						at: cronsFrom,
+						rows: SHOWN,
+						count: scheduled.length,
+						onScroll: onCronsScroll,
+						keyPrefix: "crons",
+					})}
 					{cronsShown.map((c) => {
 						const at = nextFire(c.schedule, t);
 						return (
@@ -273,7 +287,6 @@ export const paneView = ({
 							</Text>
 						);
 					})}
-					{more > 0 && <Text color={C.overlay}>{`+${more} more`}</Text>}
 				</Box>
 			)}
 			<Box
@@ -339,7 +352,7 @@ export const paneView = ({
 			<Box
 				flexDirection="column"
 				borderStyle="round"
-				borderColor={C.surface1}
+				borderColor={C.peach}
 				paddingX={1}
 			>
 				<Text>
@@ -389,7 +402,7 @@ export const paneView = ({
 			<Box
 				flexDirection="column"
 				borderStyle="round"
-				borderColor={C.surface1}
+				borderColor={C.blue}
 				paddingX={1}
 			>
 				<Text bold color={C.blue}>
@@ -428,13 +441,20 @@ export const paneView = ({
 				<Box
 					flexDirection="column"
 					borderStyle="round"
-					borderColor={C.surface1}
+					borderColor={C.pink}
 					paddingX={1}
 				>
-					<Text bold color={C.pink}>
-						mcp
-					</Text>
-					{servers.slice(0, SHOWN).map((s) => (
+					{scrollTitle({
+						els,
+						title: "mcp",
+						color: C.pink,
+						at: mcpFrom,
+						rows: SHOWN,
+						count: servers.length,
+						onScroll: onMcpScroll,
+						keyPrefix: "mcp",
+					})}
+					{servers.slice(mcpFrom, mcpFrom + SHOWN).map((s) => (
 						<Text wrap="truncate-end">
 							{s.running > 0 || s.result === undefined ? (
 								<Text color={C.peach}>{spin}</Text>
@@ -452,16 +472,13 @@ export const paneView = ({
 							</Text>
 						</Text>
 					))}
-					{servers.length > SHOWN && (
-						<Text color={C.overlay}>{`+${servers.length - SHOWN} more`}</Text>
-					)}
 				</Box>
 			)}
 			{gain !== null && (
 				<Box
 					flexDirection="column"
 					borderStyle="round"
-					borderColor={C.surface1}
+					borderColor={C.yellow}
 					paddingX={1}
 				>
 					<Text bold color={C.yellow}>
@@ -499,7 +516,7 @@ export const paneView = ({
 			<Box
 				flexDirection="column"
 				borderStyle="round"
-				borderColor={C.surface1}
+				borderColor={C.sky}
 				paddingX={1}
 			>
 				<Text>

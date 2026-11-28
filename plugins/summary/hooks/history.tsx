@@ -39,9 +39,77 @@ export const fit = (s: string, room: number) => {
 	return `${out}…`;
 };
 
+// a list's first shown row, 0..count - rows
+export const clampScroll = (offset: number, count: number, rows: number) =>
+	Math.max(0, Math.min(offset, count - rows));
+
 // the list's first shown command, 0..count - HISTORY_ROWS
 export const clampHistory = (offset: number, count: number) =>
-	Math.max(0, Math.min(offset, count - HISTORY_ROWS));
+	clampScroll(offset, count, HISTORY_ROWS);
+
+export type ScrollTitleValues = {
+	els: Elements[RenderInput<"Pane">["surface"]];
+	title: string;
+	color: string;
+	// the first shown row, already clamped
+	at: number;
+	rows: number;
+	count: number;
+	onScroll: (by: number) => unknown;
+	// the ▲/▼ buttons' keys are `${keyPrefix}-up` and `${keyPrefix}-down`
+	keyPrefix: string;
+};
+
+// A box's title with its count, and ▲/▼ once the list holds more than it shows.
+export const scrollTitle = ({
+	els,
+	title,
+	color,
+	at,
+	rows,
+	count,
+	onScroll,
+	keyPrefix,
+}: ScrollTitleValues) => {
+	const { Box, Button, Text } = els;
+	const canScroll = count > rows;
+	return (
+		<Box justifyContent="space-between">
+			<Text>
+				<Text bold color={color}>
+					{title}
+				</Text>
+				{count > 0 && (
+					<Text color={C.overlay}>
+						{canScroll
+							? `  ${at + 1}-${at + Math.min(rows, count - at)}/${count}`
+							: `  ${count}`}
+					</Text>
+				)}
+			</Text>
+			{canScroll && (
+				<Box gap={1}>
+					<Button
+						plain
+						key={`${keyPrefix}-up`}
+						dimColor={at === 0}
+						onPress={() => onScroll(-1)}
+					>
+						▲
+					</Button>
+					<Button
+						plain
+						key={`${keyPrefix}-down`}
+						dimColor={at === count - rows}
+						onPress={() => onScroll(1)}
+					>
+						▼
+					</Button>
+				</Box>
+			)}
+		</Box>
+	);
+};
 
 export type HistoryValues = {
 	els: Elements[RenderInput<"Pane">["surface"]];
@@ -62,53 +130,28 @@ export const historyBox = ({
 	offset,
 	onScroll,
 }: HistoryValues) => {
-	const { Box, Button, Text } = els;
+	const { Box, Text } = els;
 	const at = clampHistory(offset, commands.length);
 	const shown = commands.slice(at, at + HISTORY_ROWS);
 	const spin = SPINNER[Math.floor(t / 100) % SPINNER.length];
-	const canScroll = commands.length > HISTORY_ROWS;
 
 	return (
 		<Box
 			flexDirection="column"
 			borderStyle="round"
-			borderColor={C.surface1}
+			borderColor={C.teal}
 			paddingX={1}
 		>
-			<Box justifyContent="space-between">
-				<Text>
-					<Text bold color={C.teal}>
-						commands
-					</Text>
-					{commands.length > 0 && (
-						<Text color={C.overlay}>
-							{canScroll
-								? `  ${at + 1}-${at + shown.length}/${commands.length}`
-								: `  ${commands.length}`}
-						</Text>
-					)}
-				</Text>
-				{canScroll && (
-					<Box gap={1}>
-						<Button
-							plain
-							key="history-up"
-							dimColor={at === 0}
-							onPress={() => onScroll(-1)}
-						>
-							▲
-						</Button>
-						<Button
-							plain
-							key="history-down"
-							dimColor={at === commands.length - HISTORY_ROWS}
-							onPress={() => onScroll(1)}
-						>
-							▼
-						</Button>
-					</Box>
-				)}
-			</Box>
+			{scrollTitle({
+				els,
+				title: "commands",
+				color: C.teal,
+				at,
+				rows: HISTORY_ROWS,
+				count: commands.length,
+				onScroll,
+				keyPrefix: "history",
+			})}
 			{commands.length === 0 && <Text color={C.overlay}>no command yet</Text>}
 			{shown.map((c) => {
 				const mark =

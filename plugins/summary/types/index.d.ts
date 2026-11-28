@@ -143,6 +143,7 @@ declare module "claude-code" {
 			autoOpened: boolean;
 			commands: CommandRun[];
 			historyAt: number;
+			scrollAt: { crons: number; mcp: number };
 			mcp: McpServer[];
 			rtk: RtkState;
 		};

@@ -784,14 +784,24 @@ test("mcp lists servers newest first with calls, last tool and result", async ($
 		agentId: "a1",
 	} as never);
 
-	expect(await shows(/^mcp$/)).toBe(true);
+	expect(await shows(/^mcp {2}1-3\/4$/)).toBe(true);
 	expect(
 		await shows(/^✓ atlassian ×2 getJiraIssueRemoteLinks @issues 0s$/),
 	).toBe(true);
 	expect(await shows(/^■ chat ×1 send_message 5s$/)).toBe(true);
 	expect(await shows(/^✗ Google_Calendar ×1 list_events 5s$/)).toBe(true);
-	expect(await shows(/^\+1 more$/)).toBe(true);
 	expect(await shows(/docs/)).toBe(false);
+	// ▼ brings the fourth server into view, ▲ takes it back out
+	for (const surface of ["terminal", "desktop"] as const) {
+		const ui = await $.ui.mount({ plugin: "summary", surface, ...PANE });
+		await ui.press({ key: "mcp-down" });
+		expect(await ui.find({ text: /^mcp {2}2-4\/4$/ })).toBeDefined();
+		expect(await ui.find({ text: /^✓ docs ×1 read 5s$/ })).toBeDefined();
+		expect(await ui.find({ text: /atlassian/ })).toBeUndefined();
+		await ui.press({ key: "mcp-up" });
+		expect(await ui.find({ text: /docs/ })).toBeUndefined();
+		await ui.unmount();
+	}
 });
 
 test("rtk shows what it saved everywhere and in this project", async ($, on) => {
@@ -1151,8 +1161,8 @@ test("with crons scheduled, the list moves down by scheduled's rows", async ($, 
 	});
 	await echo($, HISTORY_ROWS + 1);
 	await draw($, 100);
-	// scheduled: borders, title, three crons and +1 more; recent of no work
-	const top = 2 + 7 + 4 + 2;
+	// scheduled: borders, title, three crons; recent of no work
+	const top = 2 + 6 + 4 + 2;
 
 	await wheel($, top - 1);
 	expect(moves).toHaveLength(1);
@@ -1360,9 +1370,16 @@ test("recent lists five rows, scheduled three at most", async ($, on) => {
 		[true, false],
 		...Array(4).fill([false, true]),
 	]);
-	expect(await rows(/^scheduled {2}4$/)).toBe(1);
+	expect(await rows(/^scheduled {2}1-3\/4$/)).toBe(1);
 	expect(await rows(/^↻ /)).toBe(3);
-	expect(await rows(/^\+1 more$/)).toBe(1);
+	expect(await rows(/^↻ .*\/loop f$/)).toBe(0);
+	await ui.press({ key: "crons-down" });
+	expect(await rows(/^scheduled {2}2-4\/4$/)).toBe(1);
+	expect(await rows(/^↻ .*\/loop f$/)).toBe(1);
+	expect(await rows(/^↻ .*\/loop c$/)).toBe(0);
+	// past the end it stays put
+	await ui.press({ key: "crons-down" });
+	expect(await rows(/^scheduled {2}2-4\/4$/)).toBe(1);
 	await ui.unmount();
 });
 

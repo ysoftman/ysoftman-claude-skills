@@ -24,7 +24,12 @@ import {
 	short,
 	totalTokens,
 } from "./format";
-import { clampHistory, HISTORY_MAX, HISTORY_ROWS } from "./history";
+import {
+	clampHistory,
+	clampScroll,
+	HISTORY_MAX,
+	HISTORY_ROWS,
+} from "./history";
 import { paneView } from "./pane";
 import { readPullRequest } from "./pr";
 import {
@@ -105,6 +110,12 @@ const pullRequest = atom({ plugin: "summary", key: "pr" } as const, null);
 const commands = atom({ plugin: "summary", key: "commands" } as const, []);
 
 const historyAt = atom({ plugin: "summary", key: "historyAt" } as const, 0);
+
+// the first cron and MCP server their boxes show
+const scrollAt = atom({ plugin: "summary", key: "scrollAt" } as const, {
+	crons: 0,
+	mcp: 0,
+});
 
 // MCP servers called this session, the latest first
 const mcp = atom({ plugin: "summary", key: "mcp" } as const, []);
@@ -349,6 +360,20 @@ const scrollHistory = async ($: EngineInterface, by: number) => {
 	const next = clampHistory(at + by, (await read($, commands)).length);
 	if (next !== at) {
 		await update($, historyAt, () => next);
+	}
+};
+
+// a box of SHOWN rows moved by `by`, kept within its list
+const scrollShown = async (
+	$: EngineInterface,
+	box: "crons" | "mcp",
+	count: number,
+	by: number,
+) => {
+	const from = (await read($, scrollAt))[box];
+	const next = clampScroll(from + by, count, SHOWN);
+	if (next !== from) {
+		await update($, scrollAt, (at) => ({ ...at, [box]: next }));
 	}
 };
 
@@ -1231,6 +1256,12 @@ export const register: Register = (on) => {
 			commands: await read($, commands),
 			historyAt: await read($, historyAt),
 			onHistoryScroll: (by) => scrollHistory($, by),
+			cronsAt: (await read($, scrollAt)).crons,
+			onCronsScroll: async (by) =>
+				scrollShown($, "crons", (await read($, crons)).length, by),
+			mcpAt: (await read($, scrollAt)).mcp,
+			onMcpScroll: async (by) =>
+				scrollShown($, "mcp", (await read($, mcp)).length, by),
 			onHistoryTop: (row) => {
 				historyTop = row;
 			},

@@ -728,7 +728,7 @@ export const register: Register = (on, options) => {
 				<Box
 					flexDirection="column"
 					borderStyle="round"
-					borderColor={C.surface1}
+					borderColor={C.lavender}
 					paddingX={1}
 				>
 					<Text bold color={C.lavender}>
@@ -761,7 +761,7 @@ export const register: Register = (on, options) => {
 					<Box
 						flexDirection="column"
 						borderStyle="round"
-						borderColor={C.surface1}
+						borderColor={C.lavender}
 						paddingX={1}
 					>
 						<Text bold color={C.lavender}>
@@ -795,7 +795,7 @@ export const register: Register = (on, options) => {
 				<Box
 					flexDirection="column"
 					borderStyle="round"
-					borderColor={C.surface1}
+					borderColor={C.lavender}
 					paddingX={1}
 				>
 					<Text bold color={C.lavender}>
