@@ -1,0 +1,611 @@
+/* ==========================================================================
+   artifact-design / base.css
+   한글 중심 HTML 페이지의 고정 가독성 층: 줄바꿈, 폭, 표, 간격, 기본 부품.
+   이 파일은 고치지 않는다. 색과 글꼴은 페이지의 style 블록에서 토큰만 다시
+   정의한다 (starter.html 의 테마 블록 참고).
+   ========================================================================== */
+
+/* --- 1. 토큰 기본값 -------------------------------------------------------
+   :where 로 명시도를 0 에 두어, 페이지가 :root 에 적은 값이 항상 이긴다. */
+:where(:root) {
+	--bg: #f6f7f7;
+	--surface: #ffffff;
+	--fg: #15191c;
+	--muted: #58626b;
+	--line: #dde2e5;
+	--accent: #0b6e7a;
+	--code-bg: #edf0f1;
+	--crit: #c0362c;
+	--warn: #9a5b00;
+	--ok: #23783f;
+	--info: #33658a;
+	--font-body:
+		"Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
+		"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui,
+		sans-serif;
+	--font-mono:
+		ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+	--page-w: 1200px;
+}
+@media (prefers-color-scheme: dark) {
+	:where(:root:not([data-theme="light"])) {
+		--bg: #0f1315;
+		--surface: #171c1f;
+		--fg: #e4e9ec;
+		--muted: #9aa5ad;
+		--line: #2a3237;
+		--accent: #5cc4d1;
+		--code-bg: #1f262a;
+		--crit: #ff7b6e;
+		--warn: #eaa64a;
+		--ok: #6bcf8e;
+		--info: #86b7dc;
+	}
+	:root:not([data-theme="light"]) {
+		color-scheme: dark;
+	}
+}
+:where(:root[data-theme="dark"]) {
+	--bg: #0f1315;
+	--surface: #171c1f;
+	--fg: #e4e9ec;
+	--muted: #9aa5ad;
+	--line: #2a3237;
+	--accent: #5cc4d1;
+	--code-bg: #1f262a;
+	--crit: #ff7b6e;
+	--warn: #eaa64a;
+	--ok: #6bcf8e;
+	--info: #86b7dc;
+}
+:root[data-theme="dark"] {
+	color-scheme: dark;
+}
+
+/* --- 2. 글과 줄바꿈 -------------------------------------------------------- */
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+html {
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+}
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--fg);
+	font-family: var(--font-body);
+	font-size: 1rem;
+	line-height: 1.7;
+	/* 한글은 어절 단위로 줄을 바꾼다. 칸보다 긴 낱말만 중간에서 끊는다.
+     overflow-wrap: anywhere 는 쓰지 않는다. 표 컬럼의 최소 폭을 한 글자로 되돌린다. */
+	word-break: keep-all;
+	overflow-wrap: break-word;
+	-webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+h4 {
+	margin: 0;
+	line-height: 1.35;
+	letter-spacing: -0.015em;
+	text-wrap: balance;
+}
+h1 {
+	font-size: clamp(1.625rem, 1.3rem + 1.4vw, 2.125rem);
+	font-weight: 750;
+	line-height: 1.25;
+	letter-spacing: -0.025em;
+}
+h2 {
+	font-size: 1.3125rem;
+	font-weight: 700;
+}
+h3 {
+	font-size: 1.0625rem;
+	font-weight: 650;
+}
+h4 {
+	font-size: 1rem;
+	font-weight: 650;
+}
+p {
+	margin: 0;
+}
+strong,
+b {
+	font-weight: 650;
+}
+a {
+	color: var(--accent);
+	text-underline-offset: 0.18em;
+}
+hr {
+	margin: 0;
+	border: 0;
+	border-top: 1px solid var(--line);
+}
+img,
+svg,
+canvas {
+	max-width: 100%;
+}
+ul,
+ol {
+	margin: 0;
+	padding-left: 1.4em;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 6px;
+}
+li > ul,
+li > ol {
+	margin-top: 6px;
+}
+ul.plain {
+	list-style: none;
+	padding-left: 0;
+}
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+:target {
+	scroll-margin-top: 16px;
+}
+
+/* 코드와 경로는 어디서든 끊겨도 된다. 그래야 표에서 폭을 독차지하지 않는다. */
+code,
+kbd,
+pre {
+	font-family: var(--font-mono);
+}
+code {
+	font-size: max(0.875em, 13px);
+	padding: 0.1em 0.35em;
+	border-radius: 4px;
+	background: var(--code-bg);
+	word-break: normal;
+	overflow-wrap: anywhere;
+}
+pre {
+	margin: 0;
+	padding: 14px 16px;
+	border-radius: 8px;
+	background: var(--code-bg);
+	font-size: 0.875rem;
+	line-height: 1.6;
+	overflow-x: auto;
+}
+pre code {
+	padding: 0;
+	background: none;
+	font-size: inherit;
+	overflow-wrap: normal;
+}
+
+/* --- 3. 페이지 틀 ---------------------------------------------------------
+   폭은 px 로만 정한다. 한글 본문에는 ch 단위 폭 제한을 걸지 않는다. */
+.page {
+	max-width: var(--page-w);
+	margin-inline: auto;
+	padding: 40px clamp(16px, 4vw, 40px) 80px;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 44px;
+}
+.page.narrow {
+	--page-w: 960px;
+}
+:where(.page section),
+.stack {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 16px;
+	align-content: start;
+}
+.page-head {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 14px;
+}
+.meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 20px;
+	color: var(--muted);
+	font-size: 0.9375rem;
+}
+.lead {
+	font-size: 1.0625rem;
+}
+.muted {
+	color: var(--muted);
+}
+.small {
+	font-size: 0.875rem;
+}
+.nowrap {
+	white-space: nowrap;
+}
+
+/* 색조: 부품에 붙이면 그 부품의 --c 가 정해진다 (pill, callout, tile, record 공용).
+   --c 는 상속되지 않는다. 레코드의 색조가 그 안의 pill 까지 물들이지 않게 한다. */
+@property --c {
+	syntax: "*";
+	inherits: false;
+}
+.crit {
+	--c: var(--crit);
+}
+.warn {
+	--c: var(--warn);
+}
+.ok {
+	--c: var(--ok);
+}
+.info {
+	--c: var(--info);
+}
+.accent {
+	--c: var(--accent);
+}
+
+/* --- 4. 부품 --------------------------------------------------------------- */
+.pill {
+	display: inline-block;
+	padding: 0.1em 0.65em;
+	border-radius: 999px;
+	font-size: 0.8125rem;
+	font-weight: 650;
+	line-height: 1.6;
+	white-space: nowrap;
+	color: var(--c, var(--muted));
+	background: color-mix(in srgb, var(--c, var(--muted)) 13%, transparent);
+}
+/* 진행 상태는 표식 모양으로 구분한다. 색조는 우선순위 같은 다른 축에 쓴다. */
+.pill.todo::before {
+	content: "○ ";
+}
+.pill.doing::before {
+	content: "◐ ";
+}
+.pill.done {
+	--c: var(--ok);
+}
+.pill.done::before {
+	content: "● ";
+}
+
+.callout {
+	--callout-c: var(--c, var(--accent));
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 4px;
+	padding: 14px 18px;
+	border: 1px solid color-mix(in srgb, var(--callout-c) 35%, var(--line));
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--callout-c) 7%, var(--surface));
+}
+.callout > strong:first-child {
+	color: var(--callout-c);
+}
+
+/* 핵심 한 문장(결론, 제안): 페이지에 하나만 둔다. 이름표는 맨 앞의 small. */
+.key {
+	padding: 18px 22px;
+	border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+	border-radius: 10px;
+	background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+	font-size: 1.1875rem;
+	font-weight: 650;
+	line-height: 1.5;
+}
+.key > small:first-child {
+	display: block;
+	margin-bottom: 2px;
+	color: var(--accent);
+	font-size: 0.8125rem;
+}
+
+/* 숫자 타일: 짧은 수치와 이름만 넣는다. 단위는 .n 안의 small 로. */
+.tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5em), 1fr));
+	gap: 12px;
+}
+.tile {
+	--tile-c: var(--c, var(--fg));
+	display: grid;
+	gap: 2px;
+	align-content: start;
+	padding: 14px 18px;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-top: 3px solid var(--c, var(--line));
+	border-radius: 10px;
+}
+.tile .n {
+	font-size: 1.75rem;
+	font-weight: 750;
+	line-height: 1.2;
+	letter-spacing: -0.02em;
+	font-variant-numeric: tabular-nums;
+	color: var(--tile-c);
+}
+.tile .n small {
+	margin-left: 0.15em;
+	font-size: 0.875rem;
+	font-weight: 650;
+	letter-spacing: 0;
+}
+.tile .l {
+	font-size: 0.875rem;
+	font-weight: 600;
+}
+.tile .s {
+	font-size: 0.8125rem;
+	color: var(--muted);
+}
+
+/* 문장이 든 카드: 최소 24em 이라 한 줄에 두세 개를 넘지 않는다. */
+.cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 24em), 1fr));
+	gap: 16px;
+}
+.card {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+	align-content: start;
+	min-width: 0;
+	padding: 20px 22px;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: 10px;
+}
+.card.wide {
+	grid-column: 1 / -1;
+}
+
+/* 이름표와 값: 이름표는 꺾이지 않고 값이 남는 폭을 다 쓴다. */
+.fields {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 8px 20px;
+	align-items: baseline;
+	margin: 0;
+}
+.fields > dt {
+	color: var(--muted);
+	font-size: 0.875rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+.fields > dd {
+	margin: 0;
+	min-width: 0;
+}
+
+/* --- 5. 표 ----------------------------------------------------------------
+   모든 표는 .table-wrap 안에 둔다. 좁으면 컬럼을 누르지 않고 표가 옆으로 스크롤된다.
+   컬럼마다 역할 class 를 th 와 td 에 붙인다. */
+.table-wrap {
+	width: fit-content;
+	max-width: 100%;
+	overflow-x: auto;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: 10px;
+}
+.table-wrap:has(.c-text, .c-path) {
+	width: auto;
+}
+table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.9375rem;
+	line-height: 1.6;
+	font-variant-numeric: tabular-nums;
+}
+th,
+td {
+	padding: 11px 16px;
+	text-align: left;
+	vertical-align: top;
+	border-bottom: 1px solid var(--line);
+}
+/* 고른 행(추천, 현재 값) 하나를 강조한다. */
+tr.mark > * {
+	background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+tr.mark > :first-child {
+	box-shadow: inset 3px 0 0 var(--accent);
+}
+tbody tr:last-child > * {
+	border-bottom: 0;
+}
+th {
+	white-space: nowrap;
+	font-size: 0.8125rem;
+	font-weight: 650;
+	color: var(--muted);
+	background: color-mix(in srgb, var(--bg) 65%, var(--surface));
+}
+tbody th {
+	font-size: inherit;
+	color: var(--fg);
+	background: none;
+}
+/* 값 아래의 상대 크기 막대: style="--v: 0.62" 처럼 0~1 로 준다. */
+.meter {
+	display: block;
+	min-width: 5em;
+	height: 4px;
+	margin-top: 5px;
+	border-radius: 2px;
+	background: linear-gradient(
+		to right,
+		var(--c, var(--muted)) calc(var(--v, 0) * 100%),
+		var(--line) 0
+	);
+}
+.c-fit {
+	white-space: nowrap;
+	width: 1%;
+}
+.c-num {
+	white-space: nowrap;
+	width: 1%;
+	text-align: right;
+}
+.c-name {
+	min-width: 9em;
+}
+.c-text {
+	min-width: 22em;
+}
+.c-path {
+	min-width: 14em;
+}
+
+/* --- 6. 레코드 목록 --------------------------------------------------------
+   필드가 많거나 문장 필드가 둘 이상인 항목은 표 대신 이것을 쓴다.
+   한 줄 요약(header 또는 summary) 아래에 .fields 로 나머지를 싣는다. */
+.records {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	overflow: hidden;
+}
+.record {
+	border-top: 1px solid var(--line);
+	border-left: 3px solid var(--c, transparent);
+}
+.record:first-child {
+	border-top: 0;
+}
+.record:target {
+	background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
+.record > header,
+.record > summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 12px;
+	padding: 14px 18px 10px;
+}
+.record > summary {
+	cursor: pointer;
+	list-style: none;
+	padding-bottom: 14px;
+}
+.record > summary::-webkit-details-marker {
+	display: none;
+}
+.record > summary::after {
+	content: "";
+	flex: none;
+	align-self: center;
+	width: 7px;
+	height: 7px;
+	border-right: 2px solid var(--muted);
+	border-bottom: 2px solid var(--muted);
+	transform: rotate(-45deg);
+}
+.record[open] > summary::after {
+	transform: rotate(45deg);
+}
+.record[open] > summary {
+	padding-bottom: 10px;
+}
+.record .id {
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.record .title {
+	flex: 1 1 16em;
+	min-width: 0;
+	font-size: 1.0625rem;
+	font-weight: 650;
+}
+.record .facts {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 12px;
+	color: var(--muted);
+	font-size: 0.875rem;
+}
+.record > .fields {
+	padding: 0 18px 18px;
+}
+
+/* --- 7. 조작 요소 ---------------------------------------------------------- */
+.bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.btn,
+.input {
+	font: inherit;
+	font-size: 0.9375rem;
+	color: var(--fg);
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	padding: 8px 14px;
+	min-height: 40px;
+}
+.btn {
+	cursor: pointer;
+	touch-action: manipulation;
+}
+.btn[aria-pressed="true"] {
+	border-color: var(--accent);
+	color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+	font-weight: 650;
+}
+
+/* --- 8. 좁은 화면과 접근성 -------------------------------------------------- */
+@media (pointer: coarse) {
+	.btn,
+	.input {
+		min-height: 44px;
+	}
+}
+@media (max-width: 640px) {
+	.page {
+		gap: 36px;
+		padding-top: 28px;
+	}
+	.input {
+		font-size: 16px;
+	}
+}
+/* 전화 폭에서만 이름표를 값 위로 올린다. 옆 패널 폭(600px 안팎)에서는 나란히 둔다. */
+@media (max-width: 480px) {
+	.fields {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 2px;
+	}
+	.fields > dd + dt {
+		margin-top: 10px;
+	}
+}
+@media (prefers-reduced-motion: no-preference) {
+	.record > summary::after {
+		transition: transform 0.15s ease-out;
+	}
+}
