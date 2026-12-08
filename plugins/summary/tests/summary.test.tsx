@@ -1366,10 +1366,10 @@ test("recent lists five rows, scheduled three at most", async ($, on) => {
 		(await ui.findAll({ type: "Text", text })).length;
 	expect(await rows(/^\d+s ago · /)).toBe(5);
 	const summaries = await ui.findAll({ type: "Text", text: /^summarizing…$/ });
-	expect(summaries.map((s) => [s.props.bold, s.props.dimColor])).toEqual([
-		[true, false],
-		...Array(4).fill([false, true]),
-	]);
+	// the newest stands out by bold alone: no row is dimmed, so none fades
+	expect(
+		summaries.map((s) => [s.props.bold, s.props.dimColor ?? false]),
+	).toEqual([[true, false], ...Array(4).fill([false, false])]);
 	expect(await rows(/^scheduled {2}1-3\/4$/)).toBe(1);
 	expect(await rows(/^↻ /)).toBe(3);
 	expect(await rows(/^↻ .*\/loop f$/)).toBe(0);

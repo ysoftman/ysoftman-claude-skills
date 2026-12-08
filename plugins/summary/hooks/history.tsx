@@ -178,12 +178,8 @@ export const historyBox = ({
 						>
 							{fit(c.command, room)}
 						</Text>
-						{by !== "" && (
-							<Text color={C.overlay} dimColor>
-								{by}
-							</Text>
-						)}
-						<Text color={C.overlay} dimColor>{`  ${took}`}</Text>
+						{by !== "" && <Text color={C.overlay}>{by}</Text>}
+						<Text color={C.overlay}>{`  ${took}`}</Text>
 					</Text>
 				);
 			})}

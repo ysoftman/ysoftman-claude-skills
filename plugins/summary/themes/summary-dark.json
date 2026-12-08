@@ -1,0 +1,9 @@
+{
+  "name": "Summary Dark",
+  "base": "dark",
+  "overrides": {
+    "composerSidebarBackground": "#11111b",
+    "subtle": "#6c7086",
+    "inactive": "#9399b2"
+  }
+}

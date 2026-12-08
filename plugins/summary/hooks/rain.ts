@@ -1,4 +1,4 @@
-import { C, rgb } from "./theme";
+import { C, PANE_BG, rgb } from "./theme";
 
 export const RAIN = "rain";
 
@@ -80,6 +80,9 @@ export const rainCells = (
 	message?: string,
 ) => {
 	const words = new Uint32Array(columns * rows * 3).fill(TERMINAL_DEFAULT);
+	// the pane's own fill under every cell, so the rain shows no darker patch
+	const bg = rgb(PANE_BG);
+	for (let i = 2; i < words.length; i += 3) words[i] = bg;
 	for (let c = 0; c < columns; c++) {
 		const trail = 4 + (hash(c * 3 + 1) % (RAIN_FADE.length - 3));
 		const period = rows + trail + (hash(c * 3 + 2) % 12);

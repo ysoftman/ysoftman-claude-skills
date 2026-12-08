@@ -306,8 +306,7 @@ export const paneView = ({
 						<Text
 							wrap="truncate-end"
 							bold={i === 0}
-							dimColor={i > 0}
-							color={w.text === undefined ? C.subtext : C.text}
+							color={i > 0 || w.text === undefined ? C.subtext : C.text}
 						>
 							{text}
 						</Text>
@@ -329,7 +328,7 @@ export const paneView = ({
 								),
 							)}
 							<Box paddingLeft={2}>
-								<Text wrap="truncate-end" color={C.overlay} dimColor>
+								<Text wrap="truncate-end" color={C.overlay}>
 									{[
 										`${ago(t - w.at)} ago`,
 										elapsed(w.durationMs),
@@ -392,9 +391,7 @@ export const paneView = ({
 							<Text color={C.green}>✓</Text>
 						)}{" "}
 						<Text color={C.overlay}>{c.hash}</Text>{" "}
-						<Text color={C.overlay} dimColor>
-							{ago(t - c.at).padStart(3)}
-						</Text>{" "}
+						<Text color={C.overlay}>{ago(t - c.at).padStart(3)}</Text>{" "}
 						<Text color={i < git.ahead ? C.text : C.subtext}>{c.subject}</Text>
 					</Text>
 				))}
@@ -467,9 +464,7 @@ export const paneView = ({
 							{s.agent !== undefined && (
 								<Text color={C.overlay}>{` @${s.agent}`}</Text>
 							)}{" "}
-							<Text color={C.overlay} dimColor>
-								{ago(t - s.at)}
-							</Text>
+							<Text color={C.overlay}>{ago(t - s.at)}</Text>
 						</Text>
 					))}
 				</Box>

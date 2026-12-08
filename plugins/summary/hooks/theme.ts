@@ -8,10 +8,15 @@ export const RECENT_SHOWN = 5;
 
 export const SPARK = "▁▂▃▄▅▆▇█";
 
+// the pane's fill, which the theme sets: themes/summary-dark.json paints it
+// as composerSidebarBackground. The rain can't read the theme and paints
+// this under every cell, so keep the two the same
+export const PANE_BG = "#11111b";
+
 export const C = {
 	text: "#cdd6f4",
-	subtext: "#a6adc8",
-	overlay: "#7f849c",
+	subtext: "#bac2de",
+	overlay: "#9399b2",
 	surface2: "#585b70",
 	surface1: "#45475a",
 	surface0: "#313244",
