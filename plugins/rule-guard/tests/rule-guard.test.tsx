@@ -504,11 +504,11 @@ test("the pane draws the rules in the summary pane's style", async ($, on) => {
 		expect(await props(/^rg-fd +$/)).toMatchObject({ color: "#89b4fa" });
 		expect(await props(/^on +$/)).toMatchObject({ color: "#a6e3a1" });
 		expect(await props(/^off +$/)).toMatchObject({ color: "#f9e2af" });
-		expect(await props(/^설정 안 됨$/)).toMatchObject({ color: "#7f849c" });
+		expect(await props(/^설정 안 됨$/)).toMatchObject({ color: "#9399b2" });
 		expect(await props(/^blocked 1$/)).toMatchObject({ color: "#f38ba8" });
 		expect(await ui.find({ text: /^blocked 0$/ })).toBeDefined();
 		expect(await props(/grep\/find 대신 rg\/fd/)).toMatchObject({
-			color: "#a6adc8",
+			color: "#bac2de",
 		});
 		expect(await props(/^lint 대기 1$/)).toMatchObject({ color: "#f9e2af" });
 		expect(await ui.find({ text: /^\/repo\/src\/a\.ts$/ })).toBeDefined();

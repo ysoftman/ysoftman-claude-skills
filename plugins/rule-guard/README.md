@@ -6,15 +6,14 @@
 
 모두 기본 on 이다.
 
-| id | 막는 것 | 통과하는 예 |
-| --- | --- | --- |
-| `no-pr-merge` | `gh pr merge`, `gh api`·`curl`·`wget` 의 `pulls/<n>/merge` 호출, graphql `mergePullRequest`, 이름에 `merge_pull_request` 가 들어간 MCP 도구 | `gh pr view`, 로컬 `git merge` |
-| `no-ai-trailer` | `git commit`, `gh pr create`/`edit` 명령에 `Co-Authored-By: Claude`, `Claude-Session:`, `Generated with Claude Code`, `claude.ai/code/session` (대소문자 무시) | 다른 사람의 `Co-Authored-By` |
-| `bun-over-npm` | 명령 위치의 `npm`, `npx` | `bun`, `bunx`, `echo npm`, 커밋 메시지 속 npm |
-| `rg-fd` | 명령 위치의 `grep`(`egrep`, `fgrep`), `find` | `git grep`, `--find-renames`, `git log --grep` |
-| `lint-before-commit` | 세션 cwd 안에서 고친 lint 대상 파일이 남아 있는데 lint 없이 `git commit` | `biome check --write x && git commit ...` |
-| `banned-words` | `bannedPaths` 아래 파일 수정, 또는 cwd 가 `bannedPaths` 아래일 때의 `git commit`, `gh pr`/`gh issue` 의 `create`/`edit` 에 금지어 | 설정하지 않으면 아무것도 막지 않는다 |
-
+| id                   | 막는 것                                                                                                                                                        | 통과하는 예                                    |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `no-pr-merge`        | `gh pr merge`, `gh api`·`curl`·`wget` 의 `pulls/<n>/merge` 호출, graphql `mergePullRequest`, 이름에 `merge_pull_request` 가 들어간 MCP 도구                    | `gh pr view`, 로컬 `git merge`                 |
+| `no-ai-trailer`      | `git commit`, `gh pr create`/`edit` 명령에 `Co-Authored-By: Claude`, `Claude-Session:`, `Generated with Claude Code`, `claude.ai/code/session` (대소문자 무시) | 다른 사람의 `Co-Authored-By`                   |
+| `bun-over-npm`       | 명령 위치의 `npm`, `npx`                                                                                                                                       | `bun`, `bunx`, `echo npm`, 커밋 메시지 속 npm  |
+| `rg-fd`              | 명령 위치의 `grep`(`egrep`, `fgrep`), `find`                                                                                                                   | `git grep`, `--find-renames`, `git log --grep` |
+| `lint-before-commit` | 세션 cwd 안에서 고친 lint 대상 파일이 남아 있는데 lint 없이 `git commit`                                                                                       | `biome check --write x && git commit ...`      |
+| `banned-words`       | `bannedPaths` 아래 파일 수정, 또는 cwd 가 `bannedPaths` 아래일 때의 `git commit`, `gh pr`/`gh issue` 의 `create`/`edit` 에 금지어                              | 설정하지 않으면 아무것도 막지 않는다           |
 - 명령 위치: 줄 시작, `|` `;` `&&` `||` `(` `$(` 뒤, `then`·`do`·`xargs`·`env`·`sudo` 등 뒤. 따옴표 안 문자열(`$(` 없는 것)과 heredoc 본문은 명령으로 보지 않는다.
 - `lint-before-commit`: Edit/Write/MultiEdit/NotebookEdit 가 성공한 파일 중 세션 cwd 안(심볼릭 링크는 실제 경로로 확인)이고 `lint-formatting` 스킬 도구가 다루는 확장자(`js` `ts` `jsx` `tsx` `json` `go` `rs` `py` `html` `sh` `md` `toml` 등)만 기록한다. 메모리 파일, scratchpad 같은 cwd 밖 파일은 무시한다. Bash 명령에 `biome`, `ruff`, `rumdl`, `shfmt`, `shellcheck`, `golangci-lint`, `gofmt`, `gopls check`, `prettier`, `pyright`, `taplo`, `cargo fmt`/`clippy`, `make|just|bun run lint|fmt|format` 이 들어 있으면 대기 목록을 전부 비운다. lint 결과(성공·실패)는 보지 않는다.
 

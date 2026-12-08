@@ -323,16 +323,23 @@ const toggle = async ($: EngineInterface) => {
 		await $.ui.close({ id: PANE });
 	}
 	if (!pane?.isShown) {
-		await $.ui.open({ id: PANE, title: PANE, columns: 44 });
+		await $.ui.open({
+			id: PANE,
+			title: PANE,
+			columns: 44,
+			backgroundColor: PANE_BG,
+		});
 	}
 };
 
 type Span = [string, Record<string, unknown>?];
 
-// the summary mod's palette, so the two panes look alike
+// the summary mod's palette and pane fill, so the two panes look alike
+const PANE_BG = "#11111b";
+
 const C = {
-	subtext: "#a6adc8",
-	overlay: "#7f849c",
+	subtext: "#bac2de",
+	overlay: "#9399b2",
 	surface1: "#45475a",
 	surface0: "#313244",
 	mauve: "#cba6f7",
@@ -577,7 +584,12 @@ export const register: Register = (on, options) => {
 		if (e.isInteractive && !(await read($, autoOpened))) {
 			await update($, autoOpened, () => true);
 			if (!(await isSideAgent($))) {
-				await $.ui.open({ id: PANE, title: PANE, columns: 44 });
+				await $.ui.open({
+					id: PANE,
+					title: PANE,
+					columns: 44,
+					backgroundColor: PANE_BG,
+				});
 			}
 		}
 		const started = await next(e);
