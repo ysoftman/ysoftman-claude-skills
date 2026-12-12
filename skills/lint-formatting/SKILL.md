@@ -1,6 +1,6 @@
 ---
 name: lint-formatting
-description: Run language-specific linters, formatters, and static type checks with full command reference. Use when user asks to lint, format, type-check, check style, or says "린트", "포맷", "타입 체크", "lint", "format", "type check", "biome", "ruff", "pyright", "clippy", "golangci-lint", "gopls", "rumdl", "prettier", "shfmt". Also use when needing detailed command variants (check-only, fix-only, partial scope) beyond the standard fix-everything command.
+description: Run language-specific linters, formatters, and static type checks with full command reference. Use when user asks to lint, format, type-check, check style, or says "린트", "포맷", "타입 체크", "lint", "format", "type check", "biome", "ruff", "ty", "pyright", "clippy", "golangci-lint", "gopls", "rumdl", "prettier", "shfmt". Also use when needing detailed command variants (check-only, fix-only, partial scope) beyond the standard fix-everything command.
 allowed-tools: Bash, Read, Glob
 model: sonnet
 effort: low
@@ -57,19 +57,39 @@ modernize 힌트(`-severity=hint`)는 버그가 아닌 스타일 제안이다. �
 
 ## Python (ruff)
 
-- 린트 검사: `ruff check .`
-- 린트 자동 수정: `ruff check --fix .`
-- 포맷팅: `ruff format .`
-- 포맷팅 검사만: `ruff format --check .`
+ruff 는 항상 최신 버전으로 실행한다 — `uvx ruff@latest`. 설치본(mise, brew)은 뒤처질 수 있고, 버전마다 기본 규칙셋이 달라서 옛 버전으로 통과한 코드가 최신 버전에서 경고를 낸다 (예: 0.17.2 기본 규칙에는 EXE001, ISC004 가 들어 있다).
 
-## Python 정적 타입 체크 (pyright)
+- 린트 검사: `uvx ruff@latest check .`
+- 린트 자동 수정: `uvx ruff@latest check --fix .`
+- 포맷팅: `uvx ruff@latest format .`
+- 포맷팅 검사만: `uvx ruff@latest format --check .`
+- 규칙은 최신 버전의 기본 규칙셋을 따른다. 프로젝트 설정(`[tool.ruff]`, `ruff.toml`)이 있으면 그 설정을 따르고, `--select` / `--ignore` 로 규칙을 임의로 줄이지 않는다.
+- 프로젝트 설정에 `required-version` 이 있으면 `uvx ruff@<그 버전>` 으로 실행한다.
 
-분류상 lint/format 이 아닌 정적 타입 체크지만, Python 코드 수정 후 검증에는 ruff 와 함께 항상 포함한다 — 사용자가 에디터에서 pyright diagnostics 를 보고 있어서, pyright 에러가 남은 커밋은 미완성 코드로 인식된다.
+## Python 정적 타입 체크 (ty → pyright)
 
-- 검사: `bunx pyright <수정한 파일...>` (pyright 글로벌 미설치 — bunx 로 실행)
-- **수정한 파일만 검사한다.** repo 전체를 0 error 게이트로 걸지 않는다 — pyright 미도입 프로젝트는 기존 부채(특히 동적 스텁 패턴이 많은 테스트 파일)만으로 에러가 수십~수백 건일 수 있다.
-- 기존 부채 에러는 범위 외 — 수정/추가한 코드에서 나온 에러만 0 으로 만든다. 기존 부채 일괄 정리나 pyrightconfig 도입은 사용자와 별도 합의 후 진행한다.
-- 자주 걸리는 패턴과 해법:
+분류상 lint/format 이 아닌 정적 타입 체크지만, Python 코드 수정 후 검증에는 ruff 와 함께 항상 포함한다 — 사용자가 에디터에서 타입 체커 diagnostics 를 보고 있어서, 타입 에러가 남은 커밋은 미완성 코드로 인식된다.
+
+ty 로 검사하고, ty 가 없을 때만 pyright 로 검사한다.
+
+```bash
+# ty 가 있으면 ty, 없으면 pyright
+if command -v ty >/dev/null; then
+    ty check <수정한 파일...>
+else
+    bunx pyright --pythonpath .venv/bin/python <수정한 파일...>
+fi
+```
+
+- ty: `ty check <수정한 파일...>` — 프로젝트의 `.venv` 를 스스로 찾는다.
+- pyright (ty 가 없을 때): `bunx pyright <수정한 파일...>`. `.venv` 를 스스로 찾지 못하므로 프로젝트에 `.venv` 가 있으면 `--pythonpath .venv/bin/python` 을 붙인다.
+- import 미해결 에러(ty `unresolved-import`, pyright `reportMissingImports`)만 나오면 통과로 보지 않는다 — 의존성을 못 찾아 나머지 타입이 Unknown 이 되면서 실제 에러가 가려진 상태다. 인터프리터 경로를 지정해 다시 돌린다.
+- **수정한 파일만 검사한다.** repo 전체를 0 error 게이트로 걸지 않는다 — 타입 체커 미도입 프로젝트는 기존 부채(특히 동적 스텁 패턴이 많은 테스트 파일)만으로 에러가 수십~수백 건일 수 있다.
+- 기존 부채 에러는 범위 외 — 수정/추가한 코드에서 나온 에러만 0 으로 만든다. 기존 부채 일괄 정리나 타입 체커 설정(`[tool.ty]`, pyrightconfig) 도입은 사용자와 별도 합의 후 진행한다.
+- ty 에서 자주 걸리는 패턴과 해법:
+  - lazy import 패키지(diffusers, transformers 등) 최상위에서 가져온 클래스가 실제 클래스와 dummy 객체의 union 으로 추론된다 → 클래스가 정의된 모듈에서 직접 import
+  - 빈 리스트에 dict 를 append 하면 값 타입이 union(`int | str | dict`)으로 추론돼 `.items()` 등이 막힌다 → 변수에 `list[dict[str, Any]]` 같은 타입 주석
+- pyright 에서 자주 걸리는 패턴과 해법:
   - closure 가 캡처한 변수는 바깥 `if` 의 narrowing 이 함수 안으로 전파되지 않는다 → 함수 본문에서 재검사
   - `.get()` 결과를 isinstance 로 거른 뒤 `["key"]` 로 재접근하면 narrowing 이 안 붙는다 → walrus(`:=`) 또는 로컬 변수로 바인딩
   - try/except import fallback stub 은 실함수와 파라미터 이름까지 일치시킨다 (이름 불일치도 시그니처 비호환)
