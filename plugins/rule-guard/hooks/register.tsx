@@ -453,25 +453,29 @@ export const hooksOf = async ($: EngineInterface) => {
 		.read({ key: "hooks" })
 		.catch(() => undefined)) as Record<string, unknown> | undefined;
 	const runs = await read($, hookRuns);
-	return Object.entries(cfg ?? {}).flatMap(([event, groups]) =>
-		(Array.isArray(groups) ? (groups as HookGroup[]) : []).flatMap(
-			({ matcher = "", hooks = [] }) =>
-				hooks.map((h) => ({
-					event,
-					matcher: matcher || "*",
-					cmd: String(h.command ?? h.url ?? h.prompt ?? h.type ?? ""),
-					runs: TOOL_EVENTS.has(event)
-						? Object.entries(runs)
-								.filter(
-									([k]) =>
-										k.startsWith(`${event}:`) &&
-										matches(matcher, k.slice(event.length + 1)),
-								)
-								.reduce((n, [, c]) => n + c, 0)
-						: undefined,
-				})),
-		),
-	);
+	// most runs first; uncounted events (-) last; ties keep settings order
+	const rank = (h: { runs: number | undefined }) => h.runs ?? -1;
+	return Object.entries(cfg ?? {})
+		.flatMap(([event, groups]) =>
+			(Array.isArray(groups) ? (groups as HookGroup[]) : []).flatMap(
+				({ matcher = "", hooks = [] }) =>
+					hooks.map((h) => ({
+						event,
+						matcher: matcher || "*",
+						cmd: String(h.command ?? h.url ?? h.prompt ?? h.type ?? ""),
+						runs: TOOL_EVENTS.has(event)
+							? Object.entries(runs)
+									.filter(
+										([k]) =>
+											k.startsWith(`${event}:`) &&
+											matches(matcher, k.slice(event.length + 1)),
+									)
+									.reduce((n, [, c]) => n + c, 0)
+							: undefined,
+					})),
+			),
+		)
+		.sort((a, b) => rank(b) - rank(a));
 };
 
 export const modsOf = async ($: EngineInterface) =>

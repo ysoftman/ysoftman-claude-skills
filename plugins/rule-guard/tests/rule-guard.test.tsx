@@ -681,6 +681,21 @@ test("/rule-guard and the pane show settings hooks and their runs", async ($, on
 	expect(list).toMatch(/PreToolUse\s+0\s+Skill\s+jq -c x/);
 	expect(list).toMatch(/PostToolUseFailure\s+1\s+mcp__jenkins-\.\*\s+jq fail/);
 	expect(list).toMatch(/SessionStart\s+-\s+\*\s+start\.sh/);
+	// most runs first, ties in settings order, uncounted (-) last
+	const order = /^(zj\.sh|rtk hook claude|jq fail|jq -c x|start\.sh)$/;
+	const sorted = ["zj.sh", "rtk hook claude", "jq fail", "jq -c x", "start.sh"];
+	expect(
+		list
+			.split("\n")
+			.map(
+				(line) =>
+					line
+						.trim()
+						.split(/\s{2,}/)
+						.at(-1) ?? "",
+			)
+			.filter((cmd) => order.test(cmd)),
+	).toEqual(sorted);
 
 	await pane();
 	for (const surface of ["terminal", "desktop"] as const) {
@@ -689,6 +704,9 @@ test("/rule-guard and the pane show settings hooks and their runs", async ($, on
 		expect(await ui.find({ text: /^ran 2$/ })).toBeDefined();
 		expect(await ui.find({ text: /^ran -$/ })).toBeDefined();
 		expect(await ui.find({ text: /^rtk hook claude$/ })).toBeDefined();
+		expect(
+			(await ui.findAll({ type: "Text", text: order })).map((t) => t.text),
+		).toEqual(sorted);
 		await ui.unmount();
 	}
 });

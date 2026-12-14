@@ -14,6 +14,7 @@
 | `rg-fd`              | 명령 위치의 `grep`(`egrep`, `fgrep`), `find`                                                                                                                   | `git grep`, `--find-renames`, `git log --grep` |
 | `lint-before-commit` | 세션 cwd 안에서 고친 lint 대상 파일이 남아 있는데 lint 없이 `git commit`                                                                                       | `biome check --write x && git commit ...`      |
 | `banned-words`       | `bannedPaths` 아래 파일 수정, 또는 cwd 가 `bannedPaths` 아래일 때의 `git commit`, `gh pr`/`gh issue` 의 `create`/`edit` 에 금지어                              | 설정하지 않으면 아무것도 막지 않는다           |
+
 - 명령 위치: 줄 시작, `|` `;` `&&` `||` `(` `$(` 뒤, `then`·`do`·`xargs`·`env`·`sudo` 등 뒤. 따옴표 안 문자열(`$(` 없는 것)과 heredoc 본문은 명령으로 보지 않는다.
 - `lint-before-commit`: Edit/Write/MultiEdit/NotebookEdit 가 성공한 파일 중 세션 cwd 안(심볼릭 링크는 실제 경로로 확인)이고 `lint-formatting` 스킬 도구가 다루는 확장자(`js` `ts` `jsx` `tsx` `json` `go` `rs` `py` `html` `sh` `md` `toml` 등)만 기록한다. 메모리 파일, scratchpad 같은 cwd 밖 파일은 무시한다. Bash 명령에 `biome`, `ruff`, `rumdl`, `shfmt`, `shellcheck`, `golangci-lint`, `gofmt`, `gopls check`, `prettier`, `pyright`, `taplo`, `cargo fmt`/`clippy`, `make|just|bun run lint|fmt|format` 이 들어 있으면 대기 목록을 전부 비운다. lint 결과(성공·실패)는 보지 않는다.
 
@@ -47,7 +48,7 @@ Claude Code 2.1.299 에서 확인했다.
 
 ## hook 사용 현황
 
-`/rule-guard list` 와 패널에 settings(user·project·local·policy 를 합친 값)의 `hooks` 를 event, 이 세션 실행 횟수, matcher, command 순으로 보여 준다. plugin 이 `hooks.json` 으로 넣은 hook 은 settings 에 없어서 나오지 않는다.
+`/rule-guard list` 와 패널에 settings(user·project·local·policy 를 합친 값)의 `hooks` 를 event, 이 세션 실행 횟수, matcher, command 순으로 보여 준다. 실행 횟수가 많은 hook 부터 나오고, 횟수가 같으면 settings 순서를 따르며, 횟수를 세지 않는 event(`-`)는 맨 아래로 간다. plugin 이 `hooks.json` 으로 넣은 hook 은 settings 에 없어서 나오지 않는다.
 
 - 실행 횟수는 `PreToolUse`, `PostToolUse`, `PostToolUseFailure` 만 센다. rule-guard 가 보는 tool 호출 중 엔진까지 간 것을 tool 이름으로 matcher 에 맞춰 센다. 성공하면 `PostToolUse`, 실패하면 `PostToolUseFailure` 로, 거부되면 `PreToolUse` 만 센다. rule-guard 가 막은 호출은 세지 않는다.
 - 다른 event 는 `-` 로 나온다. Team·Enterprise 조직에서는 내장 `cc-plugin-sec-default` 가 `classic.*` 이벤트를 사용자 plugin 너머로 보내서 mod 가 볼 수 없다(2.1.317 엔진 코드로 확인).
