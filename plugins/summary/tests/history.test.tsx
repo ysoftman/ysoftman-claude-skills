@@ -408,7 +408,7 @@ test("the box shows five commands, its place in the list and ▲/▼", async ($,
 		done("c5", "date"),
 		done("c6", "whoami"),
 	];
-	const view = { commands: runs, offset: 1 };
+	const view = { commands: runs, background: [], offset: 1 };
 	const scrolled: number[] = [];
 	on("ui.render", { component: "Pane", requestId: "history" }, ($, e) =>
 		historyBox({
@@ -530,38 +530,49 @@ test("the commands box draws to the pane's width", async ($, on) => {
 	}
 });
 
-test("a command left in the background shows as a shell, then as ended once it leaves the tasks", async ($, on) => {
+test("a command left in the background draws above the list while its shell runs, then in its place in the list as ended", async ($, on) => {
 	const { bash, commands, pane } = setup($, on);
 	const background = { run_in_background: true };
+	await bash("echo first");
 	await bash("npm run dev", undefined, background);
 	await bash("bun test --watch", undefined, background);
+	await bash("echo last");
 	expect(commands()).toMatchObject([
+		{ command: "echo last" },
 		{ result: "bg", shell: "bg-bun test --watch" },
 		{ result: "bg", shell: "bg-npm run dev" },
+		{ command: "echo first" },
 	]);
-	// the mark and how dim the command is, row by row
+	// the mark and how dim the command is, line by line under the title
 	const marks = async (surface: "terminal" | "desktop") => {
 		const ui = await pane(surface);
 		const { box } = await drawnPane(ui);
 		await ui.unmount();
-		return (box?.children ?? []).slice(1).map((row) => {
-			const [mark, , command] = (row as Drawn).children as Drawn[];
+		return ((box?.children ?? []).slice(1) as Drawn[]).map((line) => {
+			// background work that runs is a box: its row, then its output line
+			const row = line.type === "Box" ? (line.children?.[0] as Drawn) : line;
+			const [mark, , command] = row.children as Drawn[];
 			return [
-				textOf(row as Drawn),
+				textOf(row),
 				mark?.props?.color,
 				command?.props?.dimColor === true,
 			];
 		});
 	};
 
+	// The shells lead in the order they began, each with the spinner of a
+	// command at work; the list holds no second row of them.
 	for (const surface of ["terminal", "desktop"] as const) {
 		expect(await marks(surface)).toEqual([
-			["● bun test --watch  bg", C.yellow, false],
-			["● npm run dev  bg", C.yellow, false],
+			["⠋ npm run dev  bg 0s", C.peach, false],
+			["⠋ bun test --watch  bg 0s", C.peach, false],
+			["✓ echo last  0s", C.green, false],
+			["✓ echo first  0s", C.green, false],
 		]);
 	}
 
-	// stopped by TaskStop, or gone from the tasks a stop reports
+	// stopped by TaskStop, or gone from the tasks a stop reports: back in the
+	// list where the command ran
 	await $.tool.call({ tool: "TaskStop", task_id: "bg-npm run dev" });
 	await $.classic.Stop({
 		stop_hook_active: false,
@@ -570,23 +581,26 @@ test("a command left in the background shows as a shell, then as ended once it l
 				id: "bg-bun test --watch",
 				type: "shell",
 				status: "running",
-				description: "watch",
+				description: "bun test --watch",
 				command: "bun test --watch",
 			},
 		],
 	});
 	for (const surface of ["terminal", "desktop"] as const) {
 		expect(await marks(surface)).toEqual([
-			["● bun test --watch  bg", C.yellow, false],
+			["⠋ bun test --watch  bg 0s", C.peach, false],
+			["✓ echo last  0s", C.green, false],
 			["○ npm run dev  bg", C.overlay, true],
+			["✓ echo first  0s", C.green, false],
 		]);
 	}
 	await $.classic.Stop({ stop_hook_active: false, background_tasks: [] });
 	for (const surface of ["terminal", "desktop"] as const) {
-		expect((await marks(surface))[0]).toEqual([
-			"○ bun test --watch  bg",
-			C.overlay,
-			true,
+		expect(await marks(surface)).toEqual([
+			["✓ echo last  0s", C.green, false],
+			["○ bun test --watch  bg", C.overlay, true],
+			["○ npm run dev  bg", C.overlay, true],
+			["✓ echo first  0s", C.green, false],
 		]);
 	}
 });

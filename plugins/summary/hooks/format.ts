@@ -49,6 +49,49 @@ export const ago = (ms: number) => {
 			: `${Math.floor(s / 3600)}h`;
 };
 
+// how long a task has run: it may run for hours and is redrawn seldom, so
+// seconds only in its first minute
+export const uptime = (ms: number) => {
+	const s = Math.max(0, Math.round(ms / 1000));
+	const m = Math.floor(s / 60);
+	return s < 60
+		? `${s}s`
+		: m < 60
+			? `${m}m`
+			: `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}m`;
+};
+
+// what a terminal reads as a color or a cursor move, not as text
+const ESCAPE =
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: escape sequences begin with the control character ESC
+	/\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[ -/]*[0-Z\\-~])/g;
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters themselves are what goes
+const CONTROL = /[\u0000-\u001f\u007f]/g;
+
+// The last line of a command's output that shows something: escape sequences
+// off, and of a line redrawn in place (\r, a progress bar) what stands last.
+export const lastLine = (output: string) => {
+	for (const row of output.split("\n").reverse()) {
+		const shown = row
+			.split("\r")
+			.map((part) =>
+				part
+					.replace(ESCAPE, "")
+					.replace(/\t/g, " ")
+					.replace(CONTROL, "")
+					// a range of bytes can begin inside a character
+					.replace(/^\ufffd+/, "")
+					.trim(),
+			)
+			.findLast((part) => part !== "");
+		if (shown !== undefined) {
+			return cut(shown, 200);
+		}
+	}
+	return undefined;
+};
+
 export const kilo = (n: number) =>
 	n < 1000 ? `${n}` : `${Math.round(n / 1000)}k`;
 

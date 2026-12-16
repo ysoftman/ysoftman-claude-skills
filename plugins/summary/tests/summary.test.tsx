@@ -109,13 +109,14 @@ const setup = async (
 			agentId: id,
 		};
 	});
+	// only what the mod reads of an agent, so not the whole record the kit types
 	on("agent.list", () => ({
 		value: Object.entries(live).map(([id, status]) => ({
 			id,
 			status,
 			description: "",
 			type: "fork",
-		})),
+		})) as never,
 	}));
 	const fail: Record<
 		string,
@@ -304,7 +305,7 @@ const setup = async (
 	};
 };
 
-test("agents and background shells draw no rows, the header counts running agents", async ($, on) => {
+test("agents draw no rows, the header counts those running and the background shells", async ($, on) => {
 	const { clock, live, results } = await setup($, on);
 	await $.agent.spawn(spawn("PR 리뷰", "reviewer"));
 	await $.agent.spawn(spawn("오타 검사", "typo-checker", { name: "typo" }));
@@ -330,7 +331,17 @@ test("agents and background shells draw no rows, the header counts running agent
 	for (const surface of ["terminal", "desktop"] as const) {
 		const ui = await $.ui.mount({ plugin: "summary", surface, ...PANE });
 		expect(await ui.find({ text: /^🤖 1 agent$/ })).toBeDefined();
-		// Claude Code's own footer lists the agents, commands the shell
+		// the shell has its row in commands, above the list
+		expect(
+			await ui.find({ text: new RegExp(`^ {2}${SPIN} 1 bg 0s$`) }),
+		).toBeDefined();
+		expect(
+			await ui.find({
+				type: "Text",
+				text: new RegExp(`^${SPIN} bun test --watch {2}bg 0s$`),
+			}),
+		).toBeDefined();
+		// Claude Code's own footer lists the agents
 		for (const text of [
 			/agents & jobs/,
 			/reviewer|typo|PR 리뷰|오타 검사/,
@@ -913,7 +924,9 @@ test("scheduled lists the crons the last stop reported, only while there are som
 	});
 	expect(await shows(/^scheduled {2}1$/)).toBe(true);
 	expect(await shows(/^↻ \d\d:\d0 in \d+m +\/loop check deploy$/)).toBe(true);
-	expect(await shows(/bun test --watch|PR check/)).toBe(false);
+	// the shell draws in commands, the subagent nowhere
+	expect(await shows(new RegExp(`^${SPIN} watch tests {2}bg 0s$`))).toBe(true);
+	expect(await shows(/PR check/)).toBe(false);
 
 	await $.classic.Stop({
 		stop_hook_active: false,

@@ -1,5 +1,5 @@
 import type { AgentStatus, TurnCompleteReason } from "claude-code";
-import type { AgentRow, SkillRun, WorkItem } from "../types";
+import type { AgentRow, BackgroundTask, SkillRun, WorkItem } from "../types";
 
 export const STATUS: Record<AgentStatus, AgentRow["status"]> = {
 	pending: "running",
@@ -51,6 +51,9 @@ export const sync = (
 		...(status === "running" ? {} : { endedAt: end(a, t) }),
 	};
 };
+
+// a background task still at work; one a stop no longer lists is gone already
+export const isRunning = (b: BackgroundTask) => b.status === "running";
 
 export const isOpenRun = (r: SkillRun | undefined) =>
 	r !== undefined && r.result === undefined;

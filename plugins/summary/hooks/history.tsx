@@ -1,25 +1,42 @@
 import type { Elements, RenderInput } from "claude-code";
-import type { CommandRun } from "../types";
-import { cells, elapsed } from "./format";
-import { C, SPINNER } from "./theme";
+import type { BackgroundTask, CommandRun } from "../types";
+import { cells, elapsed, uptime } from "./format";
+import { C, SHOWN, SPINNER } from "./theme";
 
 // commands kept, and the rows the box shows of them
 export const HISTORY_MAX = 10;
 export const HISTORY_ROWS = 5;
 
 export const MARK: Record<
-	NonNullable<CommandRun["result"]>,
+	Exclude<NonNullable<CommandRun["result"]>, "bg">,
 	{ icon: string; color: string }
 > = {
 	ok: { icon: "✓", color: C.green },
 	failed: { icon: "✗", color: C.red },
 	denied: { icon: "■", color: C.overlay },
-	// a background shell: ● while it runs, ○ (BG_OVER) once it ends
-	bg: { icon: "●", color: C.yellow },
 };
 
-// a background shell that ended
+// a background shell that ended; while it runs its row is above the list,
+// with the background work
 const BG_OVER = { icon: "○", color: C.overlay };
+
+// The commands the list holds: one whose shell still runs is drawn above the
+// list, as the background work it left, and takes no row of the list.
+export const listed = (
+	commands: CommandRun[],
+	background: BackgroundTask[],
+) => {
+	const running = new Set(background.map((b) => b.id));
+	return commands.filter((c) => c.shell === undefined || !running.has(c.shell));
+};
+
+// The rows background work takes above the list: SHOWN tasks at most, each
+// with its output line when it has one, then a line for the rest.
+export const pinnedRows = (background: BackgroundTask[]) =>
+	background
+		.slice(0, SHOWN)
+		.reduce((n, b) => n + (b.last === undefined ? 1 : 2), 0) +
+	(background.length > SHOWN ? 1 : 0);
 
 // s cut to `room` terminal cells, a wide character taking two
 export const fit = (s: string, room: number) => {
@@ -116,23 +133,33 @@ export type HistoryValues = {
 	t: number;
 	width: number;
 	commands: CommandRun[];
+	// the tasks still running in the background, the longest known first
+	background: BackgroundTask[];
 	offset: number;
 	onScroll: (by: number) => unknown;
 };
 
-// newest first, always min(count, HISTORY_ROWS) list rows so the rows under
-// it stay put; ▲/▼ for a surface whose wheel does not reach the pane
+// Newest first, always min(count, HISTORY_ROWS) list rows so the rows under
+// it stay put; ▲/▼ for a surface whose wheel does not reach the pane. The
+// background work that runs stays above the list, out of its ten commands and
+// its scrolling, so no later command pushes it out.
 export const historyBox = ({
 	els,
 	t,
 	width,
 	commands,
+	background,
 	offset,
 	onScroll,
 }: HistoryValues) => {
 	const { Box, Text } = els;
-	const at = clampHistory(offset, commands.length);
-	const shown = commands.slice(at, at + HISTORY_ROWS);
+	const list = listed(commands, background);
+	const at = clampHistory(offset, list.length);
+	const shown = list.slice(at, at + HISTORY_ROWS);
+	const pinned = background.slice(0, SHOWN);
+	const more = background.length - pinned.length;
+	// cells inside the box's frame and padding
+	const inner = width - 4;
 	const spin = SPINNER[Math.floor(t / 100) % SPINNER.length];
 
 	return (
@@ -148,23 +175,56 @@ export const historyBox = ({
 				color: C.teal,
 				at,
 				rows: HISTORY_ROWS,
-				count: commands.length,
+				count: list.length,
 				onScroll,
 				keyPrefix: "history",
 			})}
-			{commands.length === 0 && <Text color={C.overlay}>no command yet</Text>}
+			{pinned.map((b) => {
+				const took = b.startedAt === undefined ? "" : uptime(t - b.startedAt);
+				const by = b.agent === undefined ? "" : ` @${b.agent}`;
+				// the mark, the gap before bg, and the time after it: the
+				// description gives way, they do not
+				const room = Math.max(
+					1,
+					inner - 2 - cells(by) - 4 - (took === "" ? 0 : 1 + cells(took)),
+				);
+				return (
+					<Box flexDirection="column">
+						<Text wrap="truncate-end">
+							<Text color={C.peach}>{spin}</Text>{" "}
+							<Text color={C.text}>{fit(b.description ?? b.label, room)}</Text>
+							{by !== "" && <Text color={C.overlay}>{by}</Text>}
+							<Text color={C.yellow}>{"  bg"}</Text>
+							{took !== "" && <Text color={C.overlay}>{` ${took}`}</Text>}
+						</Text>
+						{b.last !== undefined && (
+							<Box paddingLeft={2}>
+								<Text wrap="truncate-end" color={C.overlay}>
+									{fit(b.last, inner - 2)}
+								</Text>
+							</Box>
+						)}
+					</Box>
+				);
+			})}
+			{more > 0 && <Text color={C.overlay}>{`+${more} more bg`}</Text>}
+			{list.length === 0 && background.length === 0 && (
+				<Text color={C.overlay}>no command yet</Text>
+			)}
 			{shown.map((c) => {
+				// no mark while it runs: the command itself, or a shell it left
+				// that the background work above does not hold yet
 				const mark =
-					c.result === undefined
+					c.result === undefined || (c.result === "bg" && c.shell !== undefined)
 						? undefined
-						: c.result === "bg" && c.shell === undefined
+						: c.result === "bg"
 							? BG_OVER
 							: MARK[c.result];
 				const took =
 					c.result === "bg" ? "bg" : elapsed((c.endedAt ?? t) - c.startedAt);
 				const by = c.agent === undefined ? "" : ` @${c.agent}`;
-				// border, padding, the mark and the gap before the time
-				const room = Math.max(1, width - 4 - 2 - 2 - cells(took) - cells(by));
+				// the mark and the gap before the time
+				const room = Math.max(1, inner - 2 - 2 - cells(took) - cells(by));
 				return (
 					<Text wrap="truncate-end">
 						{mark === undefined ? (
@@ -173,7 +233,7 @@ export const historyBox = ({
 							<Text color={mark.color}>{mark.icon}</Text>
 						)}{" "}
 						<Text
-							color={c.result === undefined ? C.text : C.subtext}
+							color={mark === undefined ? C.text : C.subtext}
 							dimColor={c.result === "denied" || mark === BG_OVER}
 						>
 							{fit(c.command, room)}

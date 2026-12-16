@@ -2,6 +2,7 @@ import type { Elements, RenderInput } from "claude-code";
 import type {
 	AgentRow,
 	Alert,
+	BackgroundTask,
 	CommandRun,
 	McpServer,
 	PullRequest,
@@ -14,8 +15,14 @@ import type {
 	WorkItem,
 } from "../types";
 import { hhmm, nextFire } from "./cron";
-import { ago, elapsed, kilo, wrap } from "./format";
-import { clampScroll, historyBox, MARK, scrollTitle } from "./history";
+import { ago, elapsed, kilo, uptime, wrap } from "./format";
+import {
+	clampScroll,
+	historyBox,
+	MARK,
+	pinnedRows,
+	scrollTitle,
+} from "./history";
 import { isMergeable } from "./pr";
 import type { Rain } from "./rain";
 import { RAIN, RAIN_ROWS, rainCells, rainMessage } from "./rain";
@@ -55,6 +62,8 @@ export type PaneValues = {
 	warnings: Alert[];
 	tag: string;
 	since: number;
+	// the tasks still running in the background
+	background: BackgroundTask[];
 	scheduled: SessionCron[];
 	marks: TurnMark[];
 	commands: CommandRun[];
@@ -89,6 +98,7 @@ export const paneView = ({
 	warnings,
 	tag,
 	since,
+	background,
 	scheduled,
 	marks,
 	commands,
@@ -116,6 +126,8 @@ export const paneView = ({
 	];
 	const spark = marks.slice(-inner);
 	const longest = Math.max(1, ...spark.map((m) => m.ms));
+	// the longest any background task has run, of those whose start the mod saw
+	const oldest = Math.min(...background.flatMap((b) => b.startedAt ?? []));
 	// the crons the last stop reported and the servers called, SHOWN of each
 	// drawn from where its box is scrolled
 	const cronsFrom = clampScroll(cronsAt, scheduled.length, SHOWN);
@@ -137,7 +149,7 @@ export const paneView = ({
 	const skill = runs.findLast(isOpenRun);
 	const agentsRunning = list.filter((a) => a.status === "running").length;
 	// what keeps Claude busy, one mark each, in the colors of their boxes
-	const status = [
+	const status: { color: string; text: string; isSpinning?: true }[] = [
 		...(since > 0
 			? [{ color: C.peach, text: `⏳ working ${elapsed(t - since)}` }]
 			: []),
@@ -154,6 +166,17 @@ export const paneView = ({
 					{
 						color: C.mauve,
 						text: `🤖 ${agentsRunning} agent${agentsRunning === 1 ? "" : "s"}`,
+					},
+				]
+			: []),
+		// a shell left running keeps going, and its mark turning, while Claude
+		// is idle
+		...(background.length > 0
+			? [
+					{
+						color: C.yellow,
+						isSpinning: true as const,
+						text: `${background.length} bg${Number.isFinite(oldest) ? ` ${uptime(t - oldest)}` : ""}`,
 					},
 				]
 			: []),
@@ -190,9 +213,10 @@ export const paneView = ({
 	const workLines = work.map((w) => wrap(w.text ?? "summarizing…", inner - 2));
 	// The commands list's first row in the tree, for the wheel: the header and
 	// the rule a row each, the alerts box (two borders, a title, a row each),
-	// scheduled (two borders, a title, a row a cron) and recent
-	// (two borders, a title, a row a summary line, one for each item's time),
-	// then the list's own top border and title.
+	// scheduled (two borders, a title, a row a cron) and recent (two borders,
+	// a title, a row a summary line, one for each item's time), then the
+	// commands box's own top border and title and the rows of the background
+	// work it holds above the list.
 	onHistoryTop(
 		2 +
 			(warnings.length > 0 ? warnings.length + 3 : 0) +
@@ -201,7 +225,8 @@ export const paneView = ({
 			(work.length === 0
 				? 1
 				: workLines.reduce((n, lines) => n + lines.length + 1, 0)) +
-			2,
+			2 +
+			pinnedRows(background),
 	);
 
 	return (
@@ -218,7 +243,12 @@ export const paneView = ({
 					{status.length > 0 && (
 						<Text wrap="truncate-end">
 							{status.map((m, i) => (
-								<Text color={m.color}>{`${i > 0 ? "  " : ""}${m.text}`}</Text>
+								<Text color={m.color}>
+									{m.isSpinning && (
+										<Text color={C.peach}>{`${i > 0 ? "  " : ""}${spin}`}</Text>
+									)}
+									{`${m.isSpinning ? " " : i > 0 ? "  " : ""}${m.text}`}
+								</Text>
 							))}
 						</Text>
 					)}
@@ -345,6 +375,7 @@ export const paneView = ({
 				t,
 				width,
 				commands,
+				background,
 				offset: historyAt,
 				onScroll: onHistoryScroll,
 			})}

@@ -18,6 +18,7 @@ import {
 	clip,
 	cut,
 	firstLine,
+	lastLine,
 	mcpName,
 	newTokens,
 	rtkGain,
@@ -29,6 +30,7 @@ import {
 	clampScroll,
 	HISTORY_MAX,
 	HISTORY_ROWS,
+	listed,
 } from "./history";
 import { paneView } from "./pane";
 import { readPullRequest } from "./pr";
@@ -46,6 +48,7 @@ import {
 	isBusy,
 	isLive,
 	isOpenRun,
+	isRunning,
 	RUN_END,
 	STATUS,
 	sync,
@@ -90,7 +93,8 @@ const autoOpened = atom(
 // when the main turn in progress began; 0 while Claude is idle
 const working = atom({ plugin: "summary", key: "working" } as const, 0);
 
-// background work and session crons as the last stop reported them
+// background work and session crons as the last stop reported them; a task
+// also keeps what the Bash call that began it told (taskRow)
 const tasks = atom({ plugin: "summary", key: "tasks" } as const, []);
 
 const crons = atom({ plugin: "summary", key: "crons" } as const, []);
@@ -127,6 +131,13 @@ const TURNS_MAX = 200;
 
 // gh goes over the network, so the PR is read at most once a minute
 const PR_MS = 60_000;
+
+// the 100 ms ticks between redraws while background work runs
+const BG_TICKS = 2;
+
+// a running task's output is read this often, this many bytes from its end
+const TAIL_MS = 10_000;
+const TAIL_BYTES = 2048;
 
 const PR_CHANGE = /\bgit\s+(?:-C\s+\S+\s+)?push\b|\bgh\s+pr\b/;
 
@@ -355,9 +366,17 @@ const record = async (
 	}
 };
 
+// how many commands the list holds: all but those whose shell still runs
+const listedCount = async ($: EngineInterface) =>
+	listed(await read($, commands), (await read($, tasks)).filter(isRunning))
+		.length;
+
 const scrollHistory = async ($: EngineInterface, by: number) => {
 	const at = await read($, historyAt);
-	const next = clampHistory(at + by, (await read($, commands)).length);
+	const count = await listedCount($);
+	// from the row drawn first: the list loses a row when a command's shell
+	// takes its place above it
+	const next = clampHistory(clampHistory(at, count) + by, count);
 	if (next !== at) {
 		await update($, historyAt, () => next);
 	}
@@ -373,7 +392,13 @@ const scrollShown = async (
 	const from = (await read($, scrollAt))[box];
 	const next = clampScroll(from + by, count, SHOWN);
 	if (next !== from) {
-		await update($, scrollAt, (at) => ({ ...at, [box]: next }));
+		// each field named: a value stored while background work had a box of
+		// its own still carries that box's
+		await update($, scrollAt, ({ crons, mcp }) => ({
+			crons,
+			mcp,
+			[box]: next,
+		}));
 	}
 };
 
@@ -384,8 +409,7 @@ const startCommand = async ($: EngineInterface, run: CommandRun) => {
 		[run, ...list.filter((c) => c.id !== run.id)].slice(0, HISTORY_MAX),
 	);
 	const at = await read($, historyAt);
-	const next =
-		at === 0 ? 0 : clampHistory(at + 1, (await read($, commands)).length);
+	const next = at === 0 ? 0 : clampHistory(at + 1, await listedCount($));
 	if (next !== at) {
 		await update($, historyAt, () => next);
 	}
@@ -472,9 +496,7 @@ const endMcp = async (
 // a background command's shell gone from the tasks list ended or was stopped
 const endShells = async ($: EngineInterface) => {
 	const running = new Set(
-		(await read($, tasks))
-			.filter((b) => b.status === "running")
-			.map((b) => b.id),
+		(await read($, tasks)).filter(isRunning).map((b) => b.id),
 	);
 	const isOver = (c: CommandRun) =>
 		c.shell !== undefined && !running.has(c.shell);
@@ -487,6 +509,61 @@ const endShells = async ($: EngineInterface) => {
 	}
 };
 
+// a task in one key order, absent fields left out, so that the same task
+// from a Bash call and from a stop compares equal
+const taskRow = (b: BackgroundTask): BackgroundTask => ({
+	id: b.id,
+	type: b.type,
+	status: b.status,
+	label: b.label,
+	...(b.description === undefined ? {} : { description: b.description }),
+	...(b.agent === undefined ? {} : { agent: b.agent }),
+	...(b.startedAt === undefined ? {} : { startedAt: b.startedAt }),
+	...(b.output === undefined ? {} : { output: b.output }),
+	...(b.last === undefined ? {} : { last: b.last }),
+});
+
+// the last line at a file's end; undefined while it is empty or unreadable
+const readTail = async ($: EngineInterface, path: string) => {
+	try {
+		const { size } = await $.fs.stat(path);
+		const offset = Math.max(0, size - TAIL_BYTES);
+		return size === 0
+			? undefined
+			: lastLine(await $.fs.read(path, { offset, length: size - offset }));
+	} catch {
+		return undefined;
+	}
+};
+
+let tailing = false;
+
+// what each running task wrote last; a file that gives no line keeps the
+// line read before
+const refreshTails = async ($: EngineInterface) => {
+	const files = (await read($, tasks)).flatMap((b) =>
+		isRunning(b) && b.output !== undefined ? [[b.id, b.output] as const] : [],
+	);
+	if (tailing || files.length === 0) {
+		return;
+	}
+	tailing = true;
+	try {
+		const lines = new Map(
+			await Promise.all(
+				files.map(async ([id, path]) => [id, await readTail($, path)] as const),
+			),
+		);
+		const tailed = (b: BackgroundTask) =>
+			taskRow({ ...b, last: lines.get(b.id) ?? b.last });
+		if ((await read($, tasks)).some((b) => tailed(b).last !== b.last)) {
+			await update($, tasks, (list) => list.map(tailed));
+		}
+	} finally {
+		tailing = false;
+	}
+};
+
 type StopInput = ClassicHookInputs["Stop"];
 
 const syncBackground = async (
@@ -494,20 +571,35 @@ const syncBackground = async (
 	list: StopInput["background_tasks"] = [],
 	scheduled: StopInput["session_crons"] = [],
 ) => {
+	const known = new Map((await read($, tasks)).map((b) => [b.id, b]));
+	const t = await $.clock.now();
 	// subagents already have rows of their own, from agent.spawn
 	const nextTasks: BackgroundTask[] = list
 		.filter((b) => b.type !== "subagent" && b.agent_type === undefined)
-		.map((b) => ({
-			id: b.id,
-			type: b.type,
-			status: b.status,
-			label: line(
+		.map((b) => {
+			const label = line(
 				b.command ??
 					(b.server === undefined
 						? (b.name ?? b.description)
 						: `${b.server} ${b.tool ?? ""}`),
-			),
-		}));
+			);
+			const said = line(b.description);
+			const was = known.get(b.id);
+			// A task known already keeps its start, its description, who began
+			// it and its output; one first met here began in the turn this stop
+			// ends.
+			return taskRow({
+				...was,
+				id: b.id,
+				type: b.type,
+				status: b.status,
+				label,
+				description:
+					was?.description ??
+					(said === "" || said === label ? undefined : said),
+				startedAt: was === undefined ? t : was.startedAt,
+			});
+		});
 	const nextCrons: SessionCron[] = scheduled.map((c) => ({
 		id: c.id,
 		schedule: c.schedule,
@@ -794,8 +886,15 @@ export const register: Register = (on) => {
 				running.length,
 				stepTokens,
 			);
-			// a turn alone redraws once a second for its elapsed time
-			if (busy || tick % (since > 0 ? 10 : 100) === 0) {
+			// A turn alone redraws once a second for its elapsed time. Background
+			// work redraws five times a second, idle too, so that its spinner is
+			// seen to turn: every other frame of the ones a busy pane draws.
+			const every = (await read($, tasks)).some(isRunning)
+				? BG_TICKS
+				: since > 0
+					? 10
+					: 100;
+			if (busy || tick % every === 0) {
 				$.ui.invalidate("ui.render");
 			}
 		});
@@ -859,6 +958,12 @@ export const register: Register = (on) => {
 		$.clock.every(15_000, async () => {
 			if (await read($, paneShown)) {
 				await refreshGit($, root);
+			}
+		});
+		// the output lines of background work, while the pane shows them
+		$.clock.every(TAIL_MS, async () => {
+			if (await read($, paneShown)) {
+				await refreshTails($);
 			}
 		});
 		$.clock.every(1000, async () => {
@@ -995,29 +1100,37 @@ export const register: Register = (on) => {
 	// left running shows at once
 	on("tool.call", { tool: "Bash" }, async ($, e, next) => {
 		const id = e.agentId;
+		const startedAt = await $.clock.now();
+		const agent =
+			id === undefined
+				? undefined
+				: ((await read($, agents)).find((a) => a.id === id)?.label ??
+					id.slice(0, 8));
 		await startCommand($, {
 			id: e.tool_use_id,
 			command: oneRow(e.command),
-			...(id === undefined
-				? {}
-				: {
-						agent:
-							(await read($, agents)).find((a) => a.id === id)?.label ??
-							id.slice(0, 8),
-					}),
-			startedAt: await $.clock.now(),
+			...(agent === undefined ? {} : { agent }),
+			startedAt,
 		});
 		const ran = await next(e);
-		const shell =
-			ran.isError === true ? undefined : ran.result?.backgroundTaskId;
+		const done = ran.isError === true ? undefined : ran.result;
+		const shell = done?.backgroundTaskId;
 		await endCommand($, e.tool_use_id, ran, shell);
 		if (shell !== undefined) {
-			const row: BackgroundTask = {
+			const label = line(e.command);
+			const said = line(e.description ?? "");
+			// its time counts from the command's start: one sent to the background
+			// later (a timeout, ctrl+b) had run until then
+			const row = taskRow({
 				id: shell,
 				type: "shell",
 				status: "running",
-				label: line(e.command),
-			};
+				label,
+				description: said === "" || said === label ? undefined : said,
+				agent,
+				startedAt,
+				output: done?.backgroundOutputPath,
+			});
 			await update($, tasks, (list) =>
 				list.some((b) => b.id === shell) ? list : [...list, row],
 			);
@@ -1193,7 +1306,7 @@ export const register: Register = (on) => {
 		"ui.scroll",
 		{ component: "Pane", requestId: PANE },
 		async ($, e, next) => {
-			const count = (await read($, commands)).length;
+			const count = await listedCount($);
 			if (
 				e.pointer === undefined ||
 				historyTop === undefined ||
@@ -1251,6 +1364,7 @@ export const register: Register = (on) => {
 			warnings: await read($, alerts),
 			tag: await read($, mainModel),
 			since: await read($, working),
+			background: (await read($, tasks)).filter(isRunning),
 			scheduled: await read($, crons),
 			marks: await read($, turns),
 			commands: await read($, commands),

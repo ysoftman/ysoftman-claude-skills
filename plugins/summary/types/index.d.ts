@@ -41,11 +41,23 @@ export type SkillRun = {
 	agentId?: string;
 };
 
+// work left running in the background: a shell, a monitor, a workflow
 export type BackgroundTask = {
 	id: string;
 	type: string;
 	status: string;
 	label: string;
+	// what it is for in its caller's words, when they say more than the label
+	description?: string;
+	// the subagent that began it, by its row's label; absent for the main agent
+	agent?: string;
+	// when it began as far as the mod saw; absent on a value stored before the
+	// mod timed its tasks
+	startedAt?: number;
+	// the file its output goes to, when the engine named one
+	output?: string;
+	// the last line read from that file
+	last?: string;
 };
 
 export type SessionCron = {
@@ -94,7 +106,8 @@ export type CommandRun = {
 	endedAt?: number;
 	// bg: it left a shell running in the background
 	result?: "ok" | "failed" | "denied" | "bg";
-	// that shell's task id, while the tasks list still runs it
+	// that shell's task id, while the tasks list still runs it: its row is
+	// then drawn with the background work, above the list
 	shell?: string;
 };
 
@@ -143,6 +156,8 @@ declare module "claude-code" {
 			autoOpened: boolean;
 			commands: CommandRun[];
 			historyAt: number;
+			// a value stored while background work had a box of its own also
+			// holds tasks, which nothing reads
 			scrollAt: { crons: number; mcp: number };
 			mcp: McpServer[];
 			rtk: RtkState;
