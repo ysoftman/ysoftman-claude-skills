@@ -92,6 +92,62 @@ export const lastLine = (output: string) => {
 	return undefined;
 };
 
+// The line the engine closes a task's output with once the task is over,
+// after a blank line: "[exited with code N]", or "[killed]" for one stopped.
+const CLOSING = /^\[(?:exited with code (-?\d+)|killed)\]$/;
+
+export type OutputEnd = {
+	last?: string;
+	status?: "completed" | "failed" | "killed";
+};
+
+// What the end of a task's output says: its last line that shows something,
+// the engine's closing line left out, and once that line is there how the
+// task ended: completed (exit code 0), failed (any other code) or killed.
+export const outputEnd = (output: string): OutputEnd => {
+	const rows = output.split("\n");
+	while (rows.length > 0 && (rows.at(-1) ?? "").trim() === "") {
+		rows.pop();
+	}
+	const closing = CLOSING.exec((rows.at(-1) ?? "").trim());
+	const last = lastLine(
+		closing === null ? output : rows.slice(0, -1).join("\n"),
+	);
+	const status =
+		closing === null
+			? undefined
+			: closing[1] === undefined
+				? "killed"
+				: Number(closing[1]) === 0
+					? "completed"
+					: "failed";
+	return {
+		...(last === undefined ? {} : { last }),
+		...(status === undefined ? {} : { status }),
+	};
+};
+
+type Over = NonNullable<OutputEnd["status"]>;
+
+const OVER: readonly string[] = ["completed", "failed", "killed"];
+
+const isOver = (s: string | undefined): s is Over =>
+	s !== undefined && OVER.includes(s);
+
+// The tasks a notification's text says are over, each by its id with how it
+// ended; one <task-notification> block a task, and a text may hold several.
+// Any other word in <status> says nothing of an end.
+export const notifiedEnds = (text: string): [string, Over][] =>
+	[
+		...text.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g),
+	].flatMap(([, body = ""]) => {
+		const id = /<task-id>\s*([^<]*?)\s*<\/task-id>/.exec(body)?.[1];
+		const status = /<status>\s*([^<]*?)\s*<\/status>/.exec(body)?.[1];
+		return id !== undefined && id !== "" && isOver(status)
+			? [[id, status] as [string, Over]]
+			: [];
+	});
+
 export const kilo = (n: number) =>
 	n < 1000 ? `${n}` : `${Math.round(n / 1000)}k`;
 

@@ -50,7 +50,12 @@ commands  1-5/9                      ▲ ▼
 - 행 앞의 표시는 목록의 실행 중 명령과 같은 spinner 다(같은 프레임, 같은 색). 헤더의 표시와 같이 돈다.
 - 메인 턴이 쉬는 동안에도 spinner 는 돌고 시간은 갱신된다. 실행 중인 작업이 있고 패널이 보이는 동안 패널을 초당 5번 다시 그린다(메인 턴 작업 중의 초당 10번보다 느리게). 프레임은 시각에서 계산해 그동안 state 는 쓰지 않는다. 실행 중인 작업이 없으면 이전처럼 10초마다 그리고, 패널이 닫혔거나 다른 탭에 가려져 있으면 그리지 않는다.
 - 흐린 둘째 줄은 작업이 마지막으로 출력한 한 줄이다. 패널이 보이는 동안 10초마다 출력 파일의 끝 2KB 를 읽어, 색·커서 제어 문자를 빼고 `\r` 로 덮어쓰는 진행 막대는 마지막 상태만 남긴다. 출력 파일 경로는 Bash 결과의 `backgroundOutputPath` 로 받는다. 엔진 타입에 `@internal` 로 표시된 필드라, 엔진이 주지 않으면 이 줄만 빠진다. 아직 출력이 없거나 파일을 읽지 못해도 그리지 않는다.
-- 작업이 끝나면 헤더 표시와 고정 행이 빠진다. 끝난 것은 `TaskStop` 호출이나 다음 stop 의 목록으로 알기 때문에, 작업이 끝나고 그 알림으로 시작된 턴이 끝날 때까지는 표시가 남는다.
+- 작업이 끝나면 헤더 표시와 고정 행이 빠지고 명령이 목록의 `○ … bg` 로 돌아온다. 끝난 것은 아래 길 중 먼저 오는 것으로 안다.
+  - 출력 파일의 종료 줄: 엔진은 작업이 끝나면 출력 파일 끝에 빈 줄 하나 뒤 `[exited with code N]` 이나 `[killed]` 를 붙인다. 위의 10초 읽기에서 이 줄을 보면 코드 0 은 completed, 다른 코드는 failed, `[killed]` 는 killed 로 바꾼다. 흐린 둘째 줄은 종료 줄이 아니라 그 앞의 마지막 출력을 남긴다. 메인 턴이 쉬는 동안에도, `/reload-plugins` 뒤 state 에 실행 중으로 남은 예전 작업에도 적용돼 패널이 보이면 10초 안에 정리된다. 서브에이전트와 teammate 가 띄운 shell 도 이 길로 안다.
+  - 작업 종료 알림: 메인 세션에 오는 `<task-notification>`(`prompt.submit` 의 `origin.kind` 가 `task-notification`)에서 `<task-id>` 와 `<status>`(completed, failed, killed)를 읽는다. 한 번에 여러 개가 와도 모두 읽고, 프롬프트는 바꾸지 않고 넘긴다. teammate 의 알림은 그 teammate 에게 가므로 이 길로 오지 않는다.
+  - `TaskStop`: 성공하면 그 작업을 뺀다. `No task found with ID: <id>` 로 실패해도 엔진에 이미 없는 작업이니 뺀다. 다른 오류면 그대로 둔다.
+  - classic `Stop`/`SubagentStop` 훅의 목록: 엔진이 준 상태를 그대로 따른다. 위 길로 끝났다고 본 작업도 엔진이 running 이라 하면 running 으로 돌아간다.
+- 조직 관리 설정이 있어 내장 보안 플러그인 `cc-plugin-sec-default` 가 맨 바깥에 놓인 기기에서는 이 플러그인이 `classic.*` 이벤트를 사용자가 설치한 플러그인의 훅 앞에서 넘겨 버려, summary 의 classic `Stop`/`SubagentStop` 훅이 돌지 않는다(그 알림은 debug 로그에만 남는다). 그런 기기에서는 앞의 세 길로 끝난 작업을 알고, stop 으로만 알 수 있는 monitor·workflow 작업과 scheduled 박스의 세션 cron 은 나오지 않는다.
 
 ## PR 줄
 
@@ -79,7 +84,7 @@ approve 됐고 draft 가 아니며 CI 가 통과했거나 없으면 `⇢ ready: 
 
 myenv 의 `installclaudecode.sh` 는 이 mod 를 `ysoftman-claude-skills` marketplace 에서 설치하고, 아래 단축키도 그 키나 action 이 비어 있을 때만 `keybindings.json` 에 넣어 준다(예전 `app:toggleDiffPreSession` 바인딩은 옮겨 준다).
 
-Claude Code 2.1.296 에서 확인했다 (PR 줄은 2.1.299, commands·scheduled 는 2.1.322, 백그라운드 작업 표시는 2.1.348 의 타입 파일과 테스트 kit 기준).
+Claude Code 2.1.296 에서 확인했다 (PR 줄은 2.1.299, commands·scheduled 는 2.1.322, 백그라운드 작업 표시는 2.1.348 의 타입 파일과 테스트 kit 기준. 끝난 작업을 알아차리는 길과 `cc-plugin-sec-default` 기기에서 classic 훅이 돌지 않는 것은 2.1.348 에서 확인).
 
 ## 사용
 

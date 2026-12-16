@@ -18,9 +18,11 @@ import {
 	clip,
 	cut,
 	firstLine,
-	lastLine,
 	mcpName,
 	newTokens,
+	notifiedEnds,
+	type OutputEnd,
+	outputEnd,
 	rtkGain,
 	short,
 	totalTokens,
@@ -94,7 +96,8 @@ const autoOpened = atom(
 const working = atom({ plugin: "summary", key: "working" } as const, 0);
 
 // background work and session crons as the last stop reported them; a task
-// also keeps what the Bash call that began it told (taskRow)
+// also keeps what the Bash call that began it told (taskRow), and ends when
+// its output's closing line, a task notification or TaskStop says so
 const tasks = atom({ plugin: "summary", key: "tasks" } as const, []);
 
 const crons = atom({ plugin: "summary", key: "crons" } as const, []);
@@ -523,14 +526,50 @@ const taskRow = (b: BackgroundTask): BackgroundTask => ({
 	...(b.last === undefined ? {} : { last: b.last }),
 });
 
-// the last line at a file's end; undefined while it is empty or unreadable
-const readTail = async ($: EngineInterface, path: string) => {
+// A task gone from the engine's own list (stopped, or over unseen): its row
+// goes, and a command whose shell it was goes back to the list.
+const dropTask = async ($: EngineInterface, id: string) => {
+	if ((await read($, tasks)).some((b) => b.id === id)) {
+		await update($, tasks, (list) => list.filter((b) => b.id !== id));
+		await endShells($);
+	}
+};
+
+// Running tasks found to be over, by id with how each ended: each takes that
+// status, and a command whose shell it was goes back to the list.
+const endTasks = async ($: EngineInterface, ended: Map<string, string>) => {
+	const ends = (b: BackgroundTask) => isRunning(b) && ended.has(b.id);
+	if ((await read($, tasks)).some(ends)) {
+		await update($, tasks, (list) =>
+			list.map((b) =>
+				ends(b) ? taskRow({ ...b, status: ended.get(b.id) ?? b.status }) : b,
+			),
+		);
+		await endShells($);
+	}
+};
+
+// TaskStop's answer for an id the engine no longer holds, as 2.1.348 words
+// it: "No task found with ID: <id>. Running teammates: ..."
+const isUnknownTask = (ran: { text?: string; result: unknown }, id: string) =>
+	new RegExp(
+		`No task found with ID: ${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`,
+	).test(
+		[ran.text, typeof ran.result === "string" ? ran.result : ""].join("\n"),
+	);
+
+// a file's end: its last line, and how the task that writes it ended once
+// the engine closed it; undefined while it is empty or unreadable
+const readTail = async (
+	$: EngineInterface,
+	path: string,
+): Promise<OutputEnd | undefined> => {
 	try {
 		const { size } = await $.fs.stat(path);
 		const offset = Math.max(0, size - TAIL_BYTES);
 		return size === 0
 			? undefined
-			: lastLine(await $.fs.read(path, { offset, length: size - offset }));
+			: outputEnd(await $.fs.read(path, { offset, length: size - offset }));
 	} catch {
 		return undefined;
 	}
@@ -538,8 +577,10 @@ const readTail = async ($: EngineInterface, path: string) => {
 
 let tailing = false;
 
-// what each running task wrote last; a file that gives no line keeps the
-// line read before
+// What each running task wrote last, and whether its output's closing line
+// says it is over: where the classic Stop hooks do not run, the way that
+// reaches a teammate's tasks too. A file that gives no line keeps the line
+// read before.
 const refreshTails = async ($: EngineInterface) => {
 	const files = (await read($, tasks)).flatMap((b) =>
 		isRunning(b) && b.output !== undefined ? [[b.id, b.output] as const] : [],
@@ -549,15 +590,32 @@ const refreshTails = async ($: EngineInterface) => {
 	}
 	tailing = true;
 	try {
-		const lines = new Map(
+		const tails = new Map(
 			await Promise.all(
 				files.map(async ([id, path]) => [id, await readTail($, path)] as const),
 			),
 		);
+		const ended = new Map(
+			files.flatMap(([id]) => {
+				const status = tails.get(id)?.status;
+				return status === undefined ? [] : [[id, status] as const];
+			}),
+		);
 		const tailed = (b: BackgroundTask) =>
-			taskRow({ ...b, last: lines.get(b.id) ?? b.last });
-		if ((await read($, tasks)).some((b) => tailed(b).last !== b.last)) {
+			taskRow({
+				...b,
+				status: (isRunning(b) ? ended.get(b.id) : undefined) ?? b.status,
+				last: tails.get(b.id)?.last ?? b.last,
+			});
+		const changed = (b: BackgroundTask) => {
+			const t = tailed(b);
+			return t.last !== b.last || t.status !== b.status;
+		};
+		if ((await read($, tasks)).some(changed)) {
 			await update($, tasks, (list) => list.map(tailed));
+		}
+		if (ended.size > 0) {
+			await endShells($);
 		}
 	} finally {
 		tailing = false;
@@ -960,7 +1018,9 @@ export const register: Register = (on) => {
 				await refreshGit($, root);
 			}
 		});
-		// the output lines of background work, while the pane shows them
+		// the output lines of background work, and the closing line of work that
+		// is over, while the pane shows them: idle too, and after a reload for
+		// tasks the state still holds as running
 		$.clock.every(TAIL_MS, async () => {
 			if (await read($, paneShown)) {
 				await refreshTails($);
@@ -1145,14 +1205,19 @@ export const register: Register = (on) => {
 	on("tool.call", { tool: "TaskStop" }, async ($, e, next) => {
 		const ran = await next(e);
 		const task = e.task_id ?? e.shell_id;
-		if (ran.deny !== undefined || ran.isError === true || task === undefined) {
+		if (ran.deny !== undefined || task === undefined) {
+			return ran;
+		}
+		// The engine holds no such task: it was over before the stop, and no
+		// other way told the mod. Any other error leaves the task as it was.
+		if (ran.isError === true) {
+			if (isUnknownTask(ran, task)) {
+				await dropTask($, task);
+			}
 			return ran;
 		}
 		const t = await $.clock.now();
-		if ((await read($, tasks)).some((b) => b.id === task)) {
-			await update($, tasks, (list) => list.filter((b) => b.id !== task));
-			await endShells($);
-		}
+		await dropTask($, task);
 		const hit = (a: AgentRow) =>
 			a.status !== "killed" && (a.id === task || a.name === task);
 		const stopped = (await read($, agents)).filter(hit).map((a) => a.id);
@@ -1225,6 +1290,11 @@ export const register: Register = (on) => {
 
 	// A stop carries the session's background work and crons; a finished task
 	// or a fired cron wakes the session, so the next stop brings the change.
+	// The engine's word on a task wins over what the mod learned from its
+	// output or a notification. Where a managed plugin (cc-plugin-sec-default)
+	// runs first, it sends classic.* events on past a plugin's hooks, which
+	// then never run: the output's closing line, task notifications and
+	// TaskStop are what tell the mod a task is over there.
 	on("classic.Stop", async ($, e, next) => {
 		await syncBackground($, e.background_tasks, e.session_crons);
 		return next(e);
@@ -1249,6 +1319,11 @@ export const register: Register = (on) => {
 			if ((await read($, alerts)).length > 0) {
 				await update($, alerts, () => []);
 			}
+		}
+		// The main session's word that background tasks are over; a teammate's
+		// go to that teammate, which leaves the output's closing line for them.
+		if (e.origin.kind === "task-notification") {
+			await endTasks($, new Map(notifiedEnds(e.text)));
 		}
 
 		return next(e);

@@ -1,7 +1,13 @@
 import type { On } from "claude-code";
 import type { Engine } from "claude-code/testing";
 import { expect, mock, test } from "claude-code/testing";
-import { cells, lastLine, uptime } from "../hooks/format";
+import {
+	cells,
+	lastLine,
+	notifiedEnds,
+	outputEnd,
+	uptime,
+} from "../hooks/format";
 import {
 	HISTORY_MAX,
 	HISTORY_ROWS,
@@ -92,7 +98,27 @@ const setup = async (
 				: {}),
 		},
 	}));
-	on("tool.call", { tool: "TaskStop" }, () => ({ result: "stopped" }) as never);
+	// TaskStop stops the task, but for an id given an error here: the engine
+	// then answers that error, as it does for a task it no longer holds
+	const stopErrors: Record<string, string> = {};
+	on(
+		"tool.call",
+		{ tool: "TaskStop" },
+		(_, e) =>
+			(stopErrors[e.task_id ?? ""] === undefined
+				? { result: "stopped" }
+				: {
+						isError: true,
+						result: null,
+						text: `<tool_use_error>${stopErrors[e.task_id ?? ""]}</tool_use_error>`,
+					}) as never,
+	);
+	// the prompts that reached the engine beneath the mod, as they arrived
+	const prompts: { text: string; origin: unknown }[] = [];
+	on("prompt.submit", (_, e) => {
+		prompts.push({ text: e.text, origin: e.origin });
+		return { text: e.text };
+	});
 	on("classic.Stop", () => ({}));
 	on("agent.spawn", () => ({ model: "claude-sonnet-5-5", agentId: "a1" }));
 	// open panes, and those of them behind another pane's tab
@@ -176,6 +202,26 @@ const setup = async (
 		});
 	// /summary: opens the pane, then closes it
 	const toggle = () => $.command.run({ command: "summary", args: "" } as never);
+	// the main session's notice that background tasks are over, one block a
+	// task, as the engine words it
+	const notify = (...ends: [id: string, status?: string][]) =>
+		$.prompt.submit({
+			text: ends
+				.map(([id, status]) =>
+					[
+						"<task-notification>",
+						`<task-id>${id}</task-id>`,
+						"<tool-use-id>toolu_01</tool-use-id>",
+						`<output-file>/tmp/tasks/${id}.output</output-file>`,
+						...(status === undefined ? [] : [`<status>${status}</status>`]),
+						`<summary>Background command "${id}" ${status ?? "said"}</summary>`,
+						"</task-notification>",
+					].join("\n"),
+				)
+				.join("\n"),
+			wait: false,
+			origin: { kind: "task-notification" },
+		});
 
 	return {
 		clock,
@@ -190,6 +236,9 @@ const setup = async (
 		stop,
 		pane,
 		toggle,
+		notify,
+		prompts,
+		stopErrors,
 		tasks: () => (state.tasks ?? []) as BackgroundTask[],
 		commands: () => (state.commands ?? []) as CommandRun[],
 		historyAt: () => (state.historyAt ?? 0) as number,
@@ -954,6 +1003,324 @@ test("only the end of a long output is read; an empty or missing one draws no li
 	await ui.unmount();
 });
 
+// what the commands box shows of background work: the header's mark, each
+// task's lines, the list's rows and how many spinners turn
+const workOf = async (ui: Pane) => {
+	const { tasks, more, rows } = await drawnBox(ui);
+	return {
+		mark: (await markOf(ui))?.text,
+		tasks,
+		...(more === undefined ? {} : { more }),
+		rows,
+		spinners: (await spinners(ui)).length,
+	};
+};
+
+test("a task whose output the engine closed leaves the running work within ten seconds while Claude is idle, with no stop hook, its last line kept", async ($, on) => {
+	const { bash, clock, files, launch, pane, reads, redraws, toggle, tasks } =
+		await setup($, on, true);
+	await toggle();
+	const runs = {
+		ok: "python ok.py",
+		bad: "python bad.py",
+		stop: "python stop.py",
+		quiet: "python quiet.py",
+	};
+	for (const command of Object.values(runs)) {
+		await launch(command);
+	}
+	await bash("echo after");
+	files[outputOf(runs.ok)] = "step 7/8\n";
+	files[outputOf(runs.bad)] = "loading\n";
+	files[outputOf(runs.stop)] = "10%\r";
+	files[outputOf(runs.quiet)] = "";
+	await clock.advance(10_000);
+	for (const surface of ["terminal", "desktop"] as const) {
+		const ui = await pane(surface);
+		expect(await workOf(ui)).toEqual({
+			mark: "⠋ 4 bg 10s",
+			tasks: [
+				["⠋ python ok.py  bg 10s", "step 7/8"],
+				["⠋ python bad.py  bg 10s", "loading"],
+				["⠋ python stop.py  bg 10s", "10%"],
+			],
+			more: "+1 more bg",
+			rows: ["✓ echo after  0s"],
+			// the header's and each shown task's
+			spinners: 4,
+		});
+		await ui.unmount();
+	}
+
+	// each process is over: the engine appends its closing line after a blank
+	// line, exit code 0, another code, or killed, and nothing else happens
+	files[outputOf(runs.ok)] = "step 7/8\nstep 8/8\n\n[exited with code 0]\n";
+	files[outputOf(runs.bad)] =
+		"loading\nValueError: no model\n\n[exited with code 1]\n";
+	files[outputOf(runs.stop)] = "10%\r50%\r\n\n[killed]\n";
+	files[outputOf(runs.quiet)] = "\n[exited with code 0]\n";
+	await clock.advance(10_000);
+	expect(
+		tasks().map(({ id, status, last }) => [id, status, last ?? null]),
+	).toEqual([
+		[`bg-${runs.ok}`, "completed", "step 8/8"],
+		[`bg-${runs.bad}`, "failed", "ValueError: no model"],
+		[`bg-${runs.stop}`, "killed", "50%"],
+		[`bg-${runs.quiet}`, "completed", null],
+	]);
+	for (const surface of ["terminal", "desktop"] as const) {
+		const ui = await pane(surface);
+		// no spinner turns, and each command is back in the list
+		expect(await workOf(ui)).toEqual({
+			mark: undefined,
+			tasks: [],
+			rows: [
+				"✓ echo after  0s",
+				"○ python quiet.py  bg",
+				"○ python stop.py  bg",
+				"○ python bad.py  bg",
+				"○ python ok.py  bg",
+			],
+			spinners: 0,
+		});
+		await ui.unmount();
+	}
+
+	// work that is over is read no more, and the pane slows to its idle pace
+	const read = reads.length;
+	redraws.count = 0;
+	await clock.advance(10_000);
+	expect(reads).toHaveLength(read);
+	expect(redraws.count).toBeLessThanOrEqual(2);
+});
+
+test("a task notification ends the tasks it names as over, and the prompt goes on unchanged", async ($, on) => {
+	const { launch, notify, pane, prompts, tasks } = await setup($, on);
+	for (const command of ["python a.py", "python b.py", "serve c", "serve d"]) {
+		await launch(command);
+	}
+	const running = () =>
+		tasks()
+			.filter((b) => b.status === "running")
+			.map((b) => b.id);
+
+	// the same words typed by the person end nothing
+	await $.prompt.submit({
+		text: "<task-notification>\n<task-id>bg-serve d</task-id>\n<status>completed</status>\n</task-notification>",
+		wait: false,
+		origin: { kind: "composer" },
+	});
+	expect(running()).toHaveLength(4);
+
+	// several in one text; one for a task the mod never saw, one whose status
+	// is no end and one with none change nothing
+	const ran = await notify(
+		["bg-python a.py", "completed"],
+		["bg-python b.py", "failed"],
+		["bg-gone", "killed"],
+		["bg-serve c", "running"],
+		["bg-serve d"],
+	);
+	expect(tasks().map(({ id, status }) => [id, status])).toEqual([
+		["bg-python a.py", "completed"],
+		["bg-python b.py", "failed"],
+		["bg-serve c", "running"],
+		["bg-serve d", "running"],
+	]);
+	// what the engine got is the text as it came, from where it came
+	const last = prompts.at(-1);
+	expect(ran.text).toBe(last?.text);
+	expect(last?.text).toMatch(/^<task-notification>\n<task-id>bg-python a\.py/);
+	expect(last?.origin).toEqual({ kind: "task-notification" });
+	for (const surface of ["terminal", "desktop"] as const) {
+		const ui = await pane(surface);
+		expect(await workOf(ui)).toEqual({
+			mark: "⠋ 2 bg 0s",
+			tasks: [["⠋ serve c  bg 0s"], ["⠋ serve d  bg 0s"]],
+			rows: ["○ python b.py  bg", "○ python a.py  bg"],
+			spinners: 3,
+		});
+		await ui.unmount();
+	}
+
+	await notify(["bg-serve d", "killed"], ["bg-serve c", "completed"]);
+	expect(running()).toEqual([]);
+});
+
+test("TaskStop that finds no such task drops it, as the engine no longer holds it; another error leaves it", async ($, on) => {
+	const { launch, pane, stopErrors, tasks } = await setup($, on);
+	for (const command of ["watcher", "server", "builder"]) {
+		await launch(command);
+	}
+	// the engine's words for a task that was over before the stop
+	stopErrors["bg-watcher"] =
+		"No task found with ID: bg-watcher. Running teammates: bench, page";
+	stopErrors["bg-server"] = "Task bg-server could not be stopped: EPERM";
+	// an id the start of another's
+	stopErrors["bg-build"] =
+		"No task found with ID: bg-build. Running teammates: bench";
+
+	const ran = await $.tool.call({ tool: "TaskStop", task_id: "bg-watcher" });
+	// the model still reads the error
+	expect(ran).toMatchObject({ isError: true });
+	expect(tasks().map((b) => b.id)).toEqual(["bg-server", "bg-builder"]);
+
+	await $.tool.call({ tool: "TaskStop", task_id: "bg-server" });
+	await $.tool.call({ tool: "TaskStop", task_id: "bg-build" });
+	expect(tasks().map((b) => [b.id, b.status])).toEqual([
+		["bg-server", "running"],
+		["bg-builder", "running"],
+	]);
+	for (const surface of ["terminal", "desktop"] as const) {
+		const ui = await pane(surface);
+		expect(await workOf(ui)).toEqual({
+			mark: "⠋ 2 bg 0s",
+			tasks: [["⠋ server  bg 0s"], ["⠋ builder  bg 0s"]],
+			rows: ["○ watcher  bg"],
+			spinners: 3,
+		});
+		await ui.unmount();
+	}
+});
+
+test("a stop after the output said a task is over keeps it over, unless the engine lists it running", async ($, on) => {
+	const { clock, files, launch, pane, stop, tasks, toggle } = await setup(
+		$,
+		on,
+		true,
+	);
+	await toggle();
+	await launch("python ok.py");
+	await launch("serve");
+	files[outputOf("python ok.py")] = "done\n\n[exited with code 0]\n";
+	await clock.advance(10_000);
+	const of = () =>
+		tasks().map(({ id, status, last }) => [id, status, last ?? null]);
+	expect(of()).toEqual([
+		["bg-python ok.py", "completed", "done"],
+		["bg-serve", "running", null],
+	]);
+
+	// the engine's own list agrees: nothing comes back
+	await stop([
+		{ ...shell("bg-python ok.py", "python ok.py"), status: "completed" },
+		shell("bg-serve", "serve"),
+	]);
+	expect(of()).toEqual([
+		["bg-python ok.py", "completed", "done"],
+		["bg-serve", "running", null],
+	]);
+	for (const surface of ["terminal", "desktop"] as const) {
+		const ui = await pane(surface);
+		expect(await workOf(ui)).toEqual({
+			mark: "⠋ 1 bg 10s",
+			tasks: [["⠋ serve  bg 10s"]],
+			rows: ["○ python ok.py  bg"],
+			spinners: 2,
+		});
+		await ui.unmount();
+	}
+
+	// the engine's word wins over the mod's
+	await stop([
+		shell("bg-python ok.py", "python ok.py"),
+		shell("bg-serve", "serve"),
+	]);
+	expect(tasks().map((b) => b.status)).toEqual(["running", "running"]);
+	await stop([]);
+	expect(tasks()).toEqual([]);
+});
+
+test("after a reload, a task the state still holds as running is found over within ten seconds from its output", async ($, on) => {
+	const output = "/tmp/tasks/bc7zss8ht.output";
+	const serving = "/tmp/tasks/b1serve00.output";
+	// what the mod stored before the reload: a task long over, still running,
+	// and the command whose shell it was
+	const stored: Stored = {
+		tasks: {
+			value: [
+				{
+					id: "bc7zss8ht",
+					type: "shell",
+					status: "running",
+					label: "python flux3.py",
+					startedAt: 400_000,
+					output,
+					last: "flux3 step 4/4",
+				},
+				{
+					id: "b1serve00",
+					type: "shell",
+					status: "running",
+					label: "bun run dev",
+					startedAt: 900_000,
+					output: serving,
+				},
+			],
+			version: 3,
+		},
+		// the pane opened on its own at the first start
+		autoOpened: { value: true, version: 1 },
+		commands: {
+			value: [
+				{
+					id: "tu-2",
+					command: "bun run dev",
+					startedAt: 900_000,
+					endedAt: 900_000,
+					result: "bg",
+					shell: "b1serve00",
+				},
+				{
+					id: "tu-1",
+					command: "python flux3.py",
+					startedAt: 400_000,
+					endedAt: 400_000,
+					result: "bg",
+					shell: "bc7zss8ht",
+				},
+			],
+			version: 2,
+		},
+	};
+	const { clock, files, pane, tasks, toggle } = await setup(
+		$,
+		on,
+		false,
+		stored,
+	);
+	files[output] = "flux3 step 4/4\nflux3 exit=0\n\n[exited with code 0]\n";
+	files[serving] = "listening on :3000\n";
+	// the pane stays open over the reload, which raises session.start again
+	await toggle();
+	await $.session.start({ cwd: "/", surface: null, isInteractive: true });
+	for (const surface of ["terminal", "desktop"] as const) {
+		const ui = await pane(surface);
+		expect((await workOf(ui)).tasks).toEqual([
+			["⠋ python flux3.py  bg 10m", "flux3 step 4/4"],
+			["⠋ bun run dev  bg 1m"],
+		]);
+		await ui.unmount();
+	}
+
+	await clock.advance(10_000);
+	expect(tasks().map(({ id, status, last }) => [id, status, last])).toEqual([
+		["bc7zss8ht", "completed", "flux3 exit=0"],
+		["b1serve00", "running", "listening on :3000"],
+	]);
+	expect(stored.tasks?.version).toBeGreaterThan(3);
+	for (const surface of ["terminal", "desktop"] as const) {
+		const ui = await pane(surface);
+		expect(await workOf(ui)).toEqual({
+			mark: "⠋ 1 bg 1m",
+			tasks: [["⠋ bun run dev  bg 1m", "listening on :3000"]],
+			rows: ["○ python flux3.py  bg"],
+			spinners: 2,
+		});
+		await ui.unmount();
+	}
+});
+
 // a wheel tick over the pane body's row `row`, the window at the top of a
 // tree that fits
 const wheel = ($: Engine, row: number) =>
@@ -1058,4 +1425,81 @@ test("lastLine takes the last line that shows something, as a terminal would lea
 	// a range of bytes that began inside a character
 	expect(lastLine("\ufffd글 로그")).toBe("글 로그");
 	expect(lastLine("x".repeat(300))).toHaveLength(200);
+});
+
+test("outputEnd reads the engine's closing line as how the task ended, and keeps it out of the last line", () => {
+	// the endings 2.1.348 wrote to real output files
+	expect(outputEnd("step 8/8\n\n[exited with code 0]\n")).toEqual({
+		last: "step 8/8",
+		status: "completed",
+	});
+	expect(outputEnd("Traceback\nValueError\n\n[exited with code 1]\n")).toEqual({
+		last: "ValueError",
+		status: "failed",
+	});
+	expect(outputEnd("exit=130\n\n[killed]\n")).toEqual({
+		last: "exit=130",
+		status: "killed",
+	});
+	// no output: the closing line alone
+	expect(outputEnd("\n[exited with code 0]\n")).toEqual({
+		status: "completed",
+	});
+	// output with no newline of its own, blank lines and \r after it
+	expect(outputEnd("50%\r\n[exited with code 130]\r\n\n")).toEqual({
+		last: "50%",
+		status: "failed",
+	});
+	expect(outputEnd("x\n[exited with code -1]")).toEqual({
+		last: "x",
+		status: "failed",
+	});
+	// still running: the closing line is the last line, or is not one
+	expect(outputEnd("step 3/8\n")).toEqual({ last: "step 3/8" });
+	expect(outputEnd("[exited with code 0]\nstep 2\n")).toEqual({
+		last: "step 2",
+	});
+	expect(outputEnd("[killed] worker 3\n")).toEqual({
+		last: "[killed] worker 3",
+	});
+	expect(outputEnd("[exited with code x]\n")).toEqual({
+		last: "[exited with code x]",
+	});
+	expect(outputEnd("")).toEqual({});
+});
+
+test("notifiedEnds takes each task id and status of a notification's text, the ends alone", () => {
+	const block = (id: string, status?: string) =>
+		[
+			"<task-notification>",
+			`<task-id>${id}</task-id>`,
+			"<tool-use-id>toolu_01</tool-use-id>",
+			`<output-file>/private/tmp/tasks/${id}.output</output-file>`,
+			...(status === undefined ? [] : [`<status>${status}</status>`]),
+			`<summary>Background command "x" ${status} (exit code 0)</summary>`,
+			"</task-notification>",
+		].join("\n");
+	expect(notifiedEnds(block("bzgmlraqp", "completed"))).toEqual([
+		["bzgmlraqp", "completed"],
+	]);
+	expect(
+		notifiedEnds(
+			[
+				block("b1", "failed"),
+				"some text between",
+				block("b2", "killed"),
+				block("b3", "running"),
+				block("b4"),
+				block("", "completed"),
+			].join("\n"),
+		),
+	).toEqual([
+		["b1", "failed"],
+		["b2", "killed"],
+	]);
+	// the tags with no notification around them say nothing
+	expect(
+		notifiedEnds("<task-id>b5</task-id><status>completed</status>"),
+	).toEqual([]);
+	expect(notifiedEnds("")).toEqual([]);
 });
