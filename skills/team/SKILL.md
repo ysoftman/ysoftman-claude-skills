@@ -27,6 +27,7 @@ Input: $ARGUMENTS
 - `Agent` 의 `team_name` 은 deprecated(무시됨) — 넘기지 않는다.
 - 서브에이전트는 기본 백그라운드로 돌고 완료 시 알림이 온다. `run_in_background` 를 명시하지 않는다 — 이 파라미터는 버전/컨텍스트에 따라 제공되지 않으며, 없는데 넘기면 호출이 거부된다.
 - teammate 메시지는 자동으로 전달된다. 인박스를 폴링하지 않는다.
+- idle teammate 는 자기 백그라운드 Bash 완료·Monitor 알림으로 깨어나지 않는다(2.1.348 확인). 알림은 쌓이기만 하고 다음 `SendMessage` 가 와야 처리된다. 몇 분 이상 걸리는 teammate 작업은 메인이 `run_in_background` Bash 로 pid·결과 파일을 감시하고, 끝나면 `SendMessage` 로 다음 단계를 지시한다.
 - 동시에 실행 중인 서브에이전트 수는 `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`(기본 20)로 제한된다. 총 생성 개수 상한은 없다.
 
 ## 작업 방침
@@ -154,4 +155,5 @@ teammate 는 작업 종료 시 아래 형식으로 보고해야 한다.
 | 파일 충돌 | 한쪽을 먼저 완료시킨 뒤 다른 쪽에 변경된 상태를 `SendMessage` 로 알린다 |
 | 작업 간 의존성 발견 | 선행 완료 후 결과와 필요한 정보를 `SendMessage` 로 전달한다 |
 | 응답 없음 | `ListAgents` 로 상태 확인 → busy 면 대기, 목록에 없으면 같은 이름으로 `SendMessage`(transcript 에서 재개) |
+| 긴 백그라운드 작업이 끝났는데 다음 단계가 시작되지 않음 | idle 이라 완료 알림을 처리하지 못한 것이다. 같은 이름으로 `SendMessage` 해 깨우고, 이후 메인 감시를 건다 |
 | `Concurrent subagent limit reached` | 실패로 보지 않고 즉시 재시도하지 않는다. 해당 subtask 는 `queued` 로 두고 실행 중 teammate 가 끝나면 띄운다. 자주 걸리면 사용자에게 `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` 상향을 안내한다 |
