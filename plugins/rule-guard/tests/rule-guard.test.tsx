@@ -496,11 +496,29 @@ test("the pane draws the rules in the summary pane's style", async ($, on) => {
 		});
 		expect(await ui.find({ text: /^4 on · 1 off · 1 blocked$/ })).toBeDefined();
 		expect(await props(/^━+$/)).toMatchObject({ color: "#45475a" });
+		// no frame: a blank row under each section, so the first stands on the
+		// header, and its title ruled in the section's color to the end of the
+		// pane's padding (rules, mods, lint)
+		const boxes = await ui.findAll({ type: "Box" });
+		expect(boxes.filter((b) => b.props.borderStyle !== undefined)).toHaveLength(
+			0,
+		);
 		expect(
-			(await ui.findAll({ type: "Box" })).filter(
-				(b) => b.props.borderStyle === "round",
+			boxes.filter(
+				(b) => b.props.flexDirection === "column" && b.props.marginBottom === 1,
 			),
 		).toHaveLength(3);
+		expect(
+			(await ui.findAll({ type: "Text", text: /^─+$/ })).map((line) => [
+				line.props.color,
+				line.text.length,
+			]),
+		).toEqual([
+			["#b4befe", PANE.props.bodyColumns - 2 - "rules".length - 1],
+			["#b4befe", PANE.props.bodyColumns - 2 - "mods".length - 1],
+			// "lint 대기 1": 대기 takes four cells
+			["#f9e2af", PANE.props.bodyColumns - 2 - 11 - 1],
+		]);
 		expect(await props(/^rg-fd +$/)).toMatchObject({ color: "#89b4fa" });
 		expect(await props(/^on +$/)).toMatchObject({ color: "#a6e3a1" });
 		expect(await props(/^off +$/)).toMatchObject({ color: "#f9e2af" });

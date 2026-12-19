@@ -728,6 +728,21 @@ export const register: Register = (on, options) => {
 		const keycap = (k: string) => (
 			<Text backgroundColor={C.surface0} color={C.lavender}>{` ${k} `}</Text>
 		);
+		// 섹션의 제목 행: 제목 뒤로 섹션 색 구분선을 패널 끝까지 긋는다. 테두리
+		// 대신 이 구분선과 섹션 아래 빈 행이 섹션을 나눈다(테두리는 섹션마다 한
+		// 행과 좌우 한 칸씩을 더 쓴다). 빈 행을 아래에 둬서 첫 섹션은 헤더에 바로
+		// 붙는다. 구분선이 들어갈 칸이 없으면 제목만 그린다.
+		const title = (name: string, color: string) => {
+			const line = columns - 2 - width(name) - 1;
+			return (
+				<Box gap={1}>
+					<Text bold color={color}>
+						{name}
+					</Text>
+					{line > 0 && <Text color={color}>{"─".repeat(line)}</Text>}
+				</Box>
+			);
+		};
 		return (
 			<Box flexDirection="column" width={columns}>
 				<Box paddingX={1} justifyContent="space-between">
@@ -741,15 +756,8 @@ export const register: Register = (on, options) => {
 				<Box paddingX={1}>
 					<Text color={C.surface1}>{"━".repeat(columns - 2)}</Text>
 				</Box>
-				<Box
-					flexDirection="column"
-					borderStyle="round"
-					borderColor={C.lavender}
-					paddingX={1}
-				>
-					<Text bold color={C.lavender}>
-						rules
-					</Text>
+				<Box flexDirection="column" marginBottom={1} paddingX={1}>
+					{title("rules", C.lavender)}
 					{rules.map((r) => (
 						<Box key={r.id} flexDirection="column">
 							<Text wrap="truncate-end">
@@ -774,15 +782,8 @@ export const register: Register = (on, options) => {
 					))}
 				</Box>
 				{hooks.length > 0 && (
-					<Box
-						flexDirection="column"
-						borderStyle="round"
-						borderColor={C.lavender}
-						paddingX={1}
-					>
-						<Text bold color={C.lavender}>
-							hooks
-						</Text>
+					<Box flexDirection="column" marginBottom={1} paddingX={1}>
+						{title("hooks", C.lavender)}
 						{hooks.map((hook) => (
 							<Box flexDirection="column">
 								<Text wrap="truncate-end">
@@ -808,15 +809,8 @@ export const register: Register = (on, options) => {
 						))}
 					</Box>
 				)}
-				<Box
-					flexDirection="column"
-					borderStyle="round"
-					borderColor={C.lavender}
-					paddingX={1}
-				>
-					<Text bold color={C.lavender}>
-						mods
-					</Text>
+				<Box flexDirection="column" marginBottom={1} paddingX={1}>
+					{title("mods", C.lavender)}
 					{modList.map((m) => (
 						<Box flexDirection="column">
 							<Text wrap="truncate-end">
@@ -835,15 +829,8 @@ export const register: Register = (on, options) => {
 					))}
 				</Box>
 				{files.length > 0 && (
-					<Box
-						flexDirection="column"
-						borderStyle="round"
-						borderColor={C.yellow}
-						paddingX={1}
-					>
-						<Text bold color={C.yellow}>
-							{`lint 대기 ${files.length}`}
-						</Text>
+					<Box flexDirection="column" marginBottom={1} paddingX={1}>
+						{title(`lint 대기 ${files.length}`, C.yellow)}
 						{files.map((f) => (
 							<Text color={C.subtext} wrap="truncate-start">
 								{f}
