@@ -22,6 +22,7 @@ import {
 	MARK,
 	pinnedRows,
 	scrollTitle,
+	sectionTitle,
 } from "./history";
 import { isMergeable } from "./pr";
 import type { Rain } from "./rain";
@@ -116,11 +117,10 @@ export const paneView = ({
 	const busy = isBusy(list, runs, work);
 	const glow = busy ? (GLOW[frame % GLOW.length] ?? C.mauve) : C.mauve;
 	const width = Math.max(30, e.props.bodyColumns);
-	// cells inside a box's frame and padding
-	const inner = width - 4;
-	const rule = width - 2;
-	const at = busy ? (frame % (rule + 6)) - 3 : -3;
-	const lit = [at, at + 3].map((n) => Math.min(rule, Math.max(0, n))) as [
+	// cells inside the pane's padding: a section's rows, and the header's rule
+	const inner = width - 2;
+	const at = busy ? (frame % (inner + 6)) - 3 : -3;
+	const lit = [at, at + 3].map((n) => Math.min(inner, Math.max(0, n))) as [
 		number,
 		number,
 	];
@@ -212,22 +212,31 @@ export const paneView = ({
 	// rows above the commands list are known
 	const workLines = work.map((w) => wrap(w.text ?? "summarizing…", inner - 2));
 	// The commands list's first row in the tree, for the wheel: the header and
-	// the rule a row each, the alerts box (two borders, a title, a row each),
-	// scheduled (two borders, a title, a row a cron) and recent (two borders,
-	// a title, a row a summary line, one for each item's time), then the
-	// commands box's own top border and title and the rows of the background
-	// work it holds above the list.
+	// the rule a row each, then each section above the list with its title and
+	// the blank row under it: alerts (a row each), scheduled (a row a cron) and
+	// recent (a row a summary line, one for each item's time), then the
+	// commands title and the rows of the background work it holds above the
+	// list.
 	onHistoryTop(
 		2 +
-			(warnings.length > 0 ? warnings.length + 3 : 0) +
-			(scheduled.length > 0 ? 3 + cronsShown.length : 0) +
-			3 +
+			(warnings.length > 0 ? 2 + warnings.length : 0) +
+			(scheduled.length > 0 ? 2 + cronsShown.length : 0) +
+			2 +
 			(work.length === 0
 				? 1
 				: workLines.reduce((n, lines) => n + lines.length + 1, 0)) +
-			2 +
+			1 +
 			pinnedRows(background),
 	);
+	// a section's title row, ruled to the pane's edge
+	const title = (name: string, color: string, note?: string) =>
+		sectionTitle({
+			els,
+			title: name,
+			color,
+			room: inner,
+			...(note === undefined ? {} : { note }),
+		});
 
 	return (
 		<Box
@@ -259,19 +268,12 @@ export const paneView = ({
 				<Text>
 					<Text color={C.surface0}>{"━".repeat(lit[0])}</Text>
 					<Text color={C.lavender}>{"━".repeat(lit[1] - lit[0])}</Text>
-					<Text color={C.surface0}>{"━".repeat(rule - lit[1])}</Text>
+					<Text color={C.surface0}>{"━".repeat(inner - lit[1])}</Text>
 				</Text>
 			</Box>
 			{warnings.length > 0 && (
-				<Box
-					flexDirection="column"
-					borderStyle="round"
-					borderColor={C.red}
-					paddingX={1}
-				>
-					<Text bold color={C.red}>
-						alerts
-					</Text>
+				<Box flexDirection="column" marginBottom={1} paddingX={1}>
+					{title("alerts", C.red)}
 					{warnings.map((a) => (
 						<Text wrap="truncate-end">
 							<Text color={C.red}>✗</Text>{" "}
@@ -287,15 +289,11 @@ export const paneView = ({
 			)}
 			{/* crons, only while there are some: what runs next leads */}
 			{scheduled.length > 0 && (
-				<Box
-					flexDirection="column"
-					borderStyle="round"
-					borderColor={C.lavender}
-					paddingX={1}
-				>
+				<Box flexDirection="column" marginBottom={1} paddingX={1}>
 					{scrollTitle({
 						els,
 						title: "scheduled",
+						room: inner,
 						color: C.lavender,
 						at: cronsFrom,
 						rows: SHOWN,
@@ -319,15 +317,8 @@ export const paneView = ({
 					})}
 				</Box>
 			)}
-			<Box
-				flexDirection="column"
-				borderStyle="round"
-				borderColor={C.green}
-				paddingX={1}
-			>
-				<Text bold color={C.green}>
-					recent
-				</Text>
+			<Box flexDirection="column" marginBottom={1} paddingX={1}>
+				{title("recent", C.green)}
 				{work.length === 0 && (
 					<Text color={C.overlay}>no finished work yet</Text>
 				)}
@@ -379,18 +370,8 @@ export const paneView = ({
 				offset: historyAt,
 				onScroll: onHistoryScroll,
 			})}
-			<Box
-				flexDirection="column"
-				borderStyle="round"
-				borderColor={C.peach}
-				paddingX={1}
-			>
-				<Text>
-					<Text bold color={C.peach}>
-						git
-					</Text>
-					<Text color={C.overlay}>{gitLine}</Text>
-				</Text>
+			<Box flexDirection="column" marginBottom={1} paddingX={1}>
+				{title("git", C.peach, gitLine)}
 				{pull !== undefined && (
 					<Text wrap="truncate-end">
 						<Text color={C.lavender}>{`PR #${pull.number}`}</Text>
@@ -427,15 +408,8 @@ export const paneView = ({
 					</Text>
 				))}
 			</Box>
-			<Box
-				flexDirection="column"
-				borderStyle="round"
-				borderColor={C.blue}
-				paddingX={1}
-			>
-				<Text bold color={C.blue}>
-					skills
-				</Text>
+			<Box flexDirection="column" marginBottom={1} paddingX={1}>
+				{title("skills", C.blue)}
 				{runs.length === 0 ? (
 					<Text color={C.overlay}>no skill yet</Text>
 				) : (
@@ -466,15 +440,11 @@ export const paneView = ({
 				)}
 			</Box>
 			{servers.length > 0 && (
-				<Box
-					flexDirection="column"
-					borderStyle="round"
-					borderColor={C.pink}
-					paddingX={1}
-				>
+				<Box flexDirection="column" marginBottom={1} paddingX={1}>
 					{scrollTitle({
 						els,
 						title: "mcp",
+						room: inner,
 						color: C.pink,
 						at: mcpFrom,
 						rows: SHOWN,
@@ -501,15 +471,8 @@ export const paneView = ({
 				</Box>
 			)}
 			{gain !== null && (
-				<Box
-					flexDirection="column"
-					borderStyle="round"
-					borderColor={C.yellow}
-					paddingX={1}
-				>
-					<Text bold color={C.yellow}>
-						rtk
-					</Text>
+				<Box flexDirection="column" marginBottom={1} paddingX={1}>
+					{title("rtk", C.yellow)}
 					{(
 						[
 							["all", gain.all],
@@ -539,18 +502,8 @@ export const paneView = ({
 					})}
 				</Box>
 			)}
-			<Box
-				flexDirection="column"
-				borderStyle="round"
-				borderColor={C.sky}
-				paddingX={1}
-			>
-				<Text>
-					<Text bold color={C.sky}>
-						turn time
-					</Text>
-					{marks.length > 0 && <Text color={C.overlay}>{turnStats}</Text>}
-				</Text>
+			<Box flexDirection="column" marginBottom={1} paddingX={1}>
+				{title("turn time", C.sky, turnStats)}
 				{spark.length === 0 ? (
 					<Text color={C.overlay}>no turn yet</Text>
 				) : (

@@ -153,11 +153,11 @@ const labelOf = (n: Drawn) => {
 			: (/^(alerts|commands|recent)/.exec(s)?.[1] ?? "other");
 };
 
-// a framed box in the tree whose text starts with `title`
+// a section in the tree: the column whose text starts with `title`
 const boxOf = (n: Drawn | string, title: string): Drawn | undefined =>
 	typeof n === "string"
 		? undefined
-		: n.props?.borderStyle !== undefined && textOf(n).startsWith(title)
+		: n.props?.flexDirection === "column" && textOf(n).startsWith(title)
 			? n
 			: (n.children ?? []).reduce<Drawn | undefined>(
 					(found, c) => found ?? boxOf(c, title),
@@ -181,9 +181,9 @@ const drawnPane = async (ui: { drawn: () => Promise<unknown> }) => {
 };
 
 // The list's first row with recent of no work above it: the header and the
-// rule, recent's four rows (borders, title, "no finished work yet"), then the
-// commands box's top border and title.
-const LIST_TOP = 2 + 4 + 2;
+// rule, recent's three rows (title, "no finished work yet", the blank one
+// under it), then the commands section's title.
+const LIST_TOP = 2 + 3 + 1;
 
 // two commands more than the box shows: its first row goes from 0 to 2
 const MORE = HISTORY_ROWS + 2;
@@ -517,7 +517,7 @@ test("the commands box draws to the pane's width", async ($, on) => {
 	await bash(long);
 
 	for (const surface of ["terminal", "desktop"] as const) {
-		// 140 cells hold the whole command inside the box's frame
+		// 140 cells hold the whole command inside the section's padding
 		const wide = await pane(surface, 140);
 		expect((await drawnPane(wide)).rows).toEqual([`✓ ${long}  0s`]);
 		await wide.unmount();
@@ -526,7 +526,7 @@ test("the commands box draws to the pane's width", async ($, on) => {
 		const [row = ""] = (await drawnPane(narrow)).rows;
 		await narrow.unmount();
 		expect(row).toMatch(/^✓ echo x+… {2}0s$/);
-		expect(cells(row)).toBe(60 - 4);
+		expect(cells(row)).toBe(60 - 2);
 	}
 });
 
@@ -615,9 +615,9 @@ test("a wide command is cut by terminal cells, keeping the subagent and the time
 		const [row = ""] = (await drawnPane(ui)).rows;
 		await ui.unmount();
 		expect(row).toMatch(/^✓ echo (한글)+한?… @리뷰어 {2}0s$/);
-		// inside the box's frame and padding
-		expect(cells(row)).toBeLessThanOrEqual(60 - 4);
-		expect(cells(row)).toBeGreaterThanOrEqual(60 - 4 - 1);
+		// inside the section's padding
+		expect(cells(row)).toBeLessThanOrEqual(60 - 2);
+		expect(cells(row)).toBeGreaterThanOrEqual(60 - 2 - 1);
 	}
 });
 

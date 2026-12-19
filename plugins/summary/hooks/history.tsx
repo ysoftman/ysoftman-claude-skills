@@ -64,10 +64,70 @@ export const clampScroll = (offset: number, count: number, rows: number) =>
 export const clampHistory = (offset: number, count: number) =>
 	clampScroll(offset, count, HISTORY_ROWS);
 
+export type SectionTitleValues = {
+	els: Elements[RenderInput<"Pane">["surface"]];
+	title: string;
+	// the section's color: its title's and its rule's
+	color: string;
+	// what the row says after the title, dim
+	note?: string;
+	// the cells the row has
+	room: number;
+	// what the row ends with after the rule, `endCells` wide
+	end?: JSX.Element;
+	endCells?: number;
+};
+
+// the cells a rule takes at least: fewer read as a stray mark
+const RULE_MIN = 3;
+
+// A section's first row: its title, then a rule in the section's color to the
+// row's end. The rule and the blank row each section leaves under it part it
+// from the one before: a frame around the section took a row more, and a cell
+// more off each side. A note that leaves the rule no room goes under the
+// title, on rows of its own, so every section keeps its rule.
+export const sectionTitle = ({
+	els,
+	title,
+	color,
+	note = "",
+	room,
+	end,
+	endCells = 0,
+}: SectionTitleValues) => {
+	const { Box, Text } = els;
+	// the gap before the rule, and the one before what ends the row
+	const free = room - cells(title) - 1 - (end === undefined ? 0 : endCells + 1);
+	const isUnder = note !== "" && free - cells(note) < RULE_MIN;
+	const line = isUnder ? free : free - cells(note);
+	const row = (
+		<Box gap={1}>
+			<Text>
+				<Text bold color={color}>
+					{title}
+				</Text>
+				{note !== "" && !isUnder && <Text color={C.overlay}>{note}</Text>}
+			</Text>
+			{line > 0 && <Text color={color}>{"─".repeat(line)}</Text>}
+			{end}
+		</Box>
+	);
+	return isUnder ? (
+		<Box flexDirection="column">
+			{row}
+			<Text color={C.overlay}>{note.trimStart()}</Text>
+		</Box>
+	) : (
+		row
+	);
+};
+
 export type ScrollTitleValues = {
 	els: Elements[RenderInput<"Pane">["surface"]];
 	title: string;
 	color: string;
+	// the cells the row has
+	room: number;
 	// the first shown row, already clamped
 	at: number;
 	rows: number;
@@ -77,55 +137,59 @@ export type ScrollTitleValues = {
 	keyPrefix: string;
 };
 
-// A box's title with its count, and ▲/▼ once the list holds more than it shows.
+// A section's title with its count, and ▲/▼ once the list holds more than it
+// shows.
 export const scrollTitle = ({
 	els,
 	title,
 	color,
+	room,
 	at,
 	rows,
 	count,
 	onScroll,
 	keyPrefix,
 }: ScrollTitleValues) => {
-	const { Box, Button, Text } = els;
+	const { Box, Button } = els;
 	const canScroll = count > rows;
-	return (
-		<Box justifyContent="space-between">
-			<Text>
-				<Text bold color={color}>
-					{title}
-				</Text>
-				{count > 0 && (
-					<Text color={C.overlay}>
-						{canScroll
-							? `  ${at + 1}-${at + Math.min(rows, count - at)}/${count}`
-							: `  ${count}`}
-					</Text>
-				)}
-			</Text>
-			{canScroll && (
-				<Box gap={1}>
-					<Button
-						plain
-						key={`${keyPrefix}-up`}
-						dimColor={at === 0}
-						onPress={() => onScroll(-1)}
-					>
-						▲
-					</Button>
-					<Button
-						plain
-						key={`${keyPrefix}-down`}
-						dimColor={at === count - rows}
-						onPress={() => onScroll(1)}
-					>
-						▼
-					</Button>
-				</Box>
-			)}
-		</Box>
-	);
+	return sectionTitle({
+		els,
+		title,
+		color,
+		room,
+		note:
+			count === 0
+				? ""
+				: canScroll
+					? `  ${at + 1}-${at + Math.min(rows, count - at)}/${count}`
+					: `  ${count}`,
+		...(canScroll
+			? {
+					// ▲, a gap, ▼
+					endCells: 3,
+					end: (
+						<Box gap={1}>
+							<Button
+								plain
+								key={`${keyPrefix}-up`}
+								dimColor={at === 0}
+								onPress={() => onScroll(-1)}
+							>
+								▲
+							</Button>
+							<Button
+								plain
+								key={`${keyPrefix}-down`}
+								dimColor={at === count - rows}
+								onPress={() => onScroll(1)}
+							>
+								▼
+							</Button>
+						</Box>
+					),
+				}
+			: {}),
+	});
 };
 
 export type HistoryValues = {
@@ -158,21 +222,17 @@ export const historyBox = ({
 	const shown = list.slice(at, at + HISTORY_ROWS);
 	const pinned = background.slice(0, SHOWN);
 	const more = background.length - pinned.length;
-	// cells inside the box's frame and padding
-	const inner = width - 4;
+	// cells inside the section's padding
+	const inner = width - 2;
 	const spin = SPINNER[Math.floor(t / 100) % SPINNER.length];
 
 	return (
-		<Box
-			flexDirection="column"
-			borderStyle="round"
-			borderColor={C.teal}
-			paddingX={1}
-		>
+		<Box flexDirection="column" marginBottom={1} paddingX={1}>
 			{scrollTitle({
 				els,
 				title: "commands",
 				color: C.teal,
+				room: inner,
 				at,
 				rows: HISTORY_ROWS,
 				count: list.length,

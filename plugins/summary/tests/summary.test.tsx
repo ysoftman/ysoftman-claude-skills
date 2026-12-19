@@ -1065,6 +1065,46 @@ test("boxes stand in one column at any width", async ($, on) => {
 	}
 });
 
+test("no box is framed: a blank row and a title ruled to the pane's edge part it from the one above", async ($, on) => {
+	await setup($, on);
+	const text = (n: Drawn | string): string =>
+		typeof n === "string" ? n : (n.children ?? []).map(text).join("");
+	const all = (n: Drawn | string): Drawn[] =>
+		typeof n === "string" ? [] : [n, ...(n.children ?? []).flatMap(all)];
+	for (const surface of ["terminal", "desktop"] as const) {
+		for (const bodyColumns of [60, 100]) {
+			const ui = await $.ui.mount({
+				plugin: "summary",
+				surface,
+				...PANE,
+				props: { ...PANE.props, bodyColumns },
+			});
+			const root = (await ui.drawn()) as unknown as Drawn;
+			await ui.unmount();
+			// a frame costs a box a row more, and two cells of every row
+			expect(
+				all(root).filter((d) => d.props?.borderStyle !== undefined),
+			).toEqual([]);
+			const boxes = (root.children ?? []).filter(
+				(c): c is Drawn => typeof c !== "string" && titlesIn(c).length > 0,
+			);
+			expect(boxes.flatMap(titlesIn)).toEqual(BOXES);
+			for (const box of boxes) {
+				// the blank row is under a box, so the first stands on the header
+				expect(box.props?.marginBottom).toBe(1);
+				expect(box.props?.marginTop).toBeUndefined();
+				// the title, a gap, then the rule to the end of the pane's padding
+				const [row] = (box.children ?? []) as Drawn[];
+				const [title, rule] = (row?.children ?? []) as Drawn[];
+				expect(text(rule ?? "")).toMatch(/^─+$/);
+				expect(cells(text(title ?? "")) + 1 + cells(text(rule ?? ""))).toBe(
+					bodyColumns - 2,
+				);
+			}
+		}
+	}
+});
+
 // a finished turn that used a tool, its summary landed
 const finishOne = async (
 	$: Engine,
@@ -1118,14 +1158,15 @@ test("with recent of several lines a wheel over the list scrolls it, one over re
 	await echo($, HISTORY_ROWS + 2);
 	await draw($, 60);
 	// one column of 60: summary lines of 54 cells beside the mark, a row each,
-	// then its time; recent's borders and title around them
-	const lines = wrap(SUMMARY_LONG, 60 - 4 - 2).length;
+	// then its time; recent's title above them, a blank row and the commands
+	// title under
+	const lines = wrap(SUMMARY_LONG, 60 - 2 - 2).length;
 	expect(lines).toBeGreaterThan(1);
-	const top = 2 + 3 + lines + 1 + 2;
+	const top = 2 + 1 + lines + 2 + 1;
 
 	// the summary's last line, the row above the list, and the row the list
 	// stood on above recent: the pane moves
-	for (const row of [2 + 1 + lines, top - 1, 4]) {
+	for (const row of [2 + lines, top - 1, 3]) {
 		await wheel($, row);
 	}
 	expect(moves).toHaveLength(3);
@@ -1148,11 +1189,11 @@ test("with the alerts box above, the list moves down by its rows", async ($, on)
 	// with the refused one, one more than the box shows
 	await echo($, HISTORY_ROWS);
 	await draw($, 60);
-	const lines = wrap(SUMMARY_LONG, 60 - 4 - 2).length;
-	// the alerts box of one alert, then recent
-	const top = 2 + 4 + 3 + lines + 1 + 2;
+	const lines = wrap(SUMMARY_LONG, 60 - 2 - 2).length;
+	// alerts of one alert under its title, a blank row, then recent
+	const top = 2 + 3 + 1 + lines + 2 + 1;
 
-	await wheel($, top - 4);
+	await wheel($, top - 3);
 	expect(moves).toHaveLength(1);
 	await wheel($, top);
 	expect(historyAt()).toBe(1);
@@ -1174,8 +1215,8 @@ test("with crons scheduled, the list moves down by scheduled's rows", async ($, 
 	});
 	await echo($, HISTORY_ROWS + 1);
 	await draw($, 100);
-	// scheduled: borders, title, three crons; recent of no work
-	const top = 2 + 6 + 4 + 2;
+	// scheduled: title, three crons, a blank row; recent of no work
+	const top = 2 + 5 + 3 + 1;
 
 	await wheel($, top - 1);
 	expect(moves).toHaveLength(1);
@@ -1228,12 +1269,14 @@ test("recent wraps its summaries itself, a row a line", async ($, on) => {
 			});
 			const root = (await ui.drawn()) as unknown as Drawn;
 			await ui.unmount();
-			// the cells beside the mark inside the box's frame
-			const room = bodyColumns - 4 - 2;
+			// the cells beside the mark inside the section's padding
+			const room = bodyColumns - 2 - 2;
 			const [box] = walk(
 				root,
 				(d) =>
-					d.props?.borderStyle !== undefined && titlesIn(d)[0] === "recent",
+					d.props?.flexDirection === "column" &&
+					d.props?.paddingX !== undefined &&
+					titlesIn(d)[0] === "recent",
 			);
 			// the title, then each item's lines and its time
 			const items = (box?.children ?? []).slice(1) as Drawn[];
@@ -1254,7 +1297,7 @@ test("recent wraps its summaries itself, a row a line", async ($, on) => {
 		}
 	}
 	// the long one takes more than a line at 60
-	expect(wrap(long, 60 - 4 - 2).length).toBeGreaterThan(1);
+	expect(wrap(long, 60 - 2 - 2).length).toBeGreaterThan(1);
 });
 
 test("turn time draws the latest turns that fit the pane", async ($, on) => {
@@ -1281,11 +1324,11 @@ test("turn time draws the latest turns that fit the pane", async ($, on) => {
 	};
 
 	for (const surface of ["terminal", "desktop"] as const) {
-		// 140 cells hold every turn inside the box's frame, 60 the latest 56
+		// 140 cells hold every turn inside the pane's padding, 60 the latest 58
 		const wide = await spark(surface, 140);
 		expect(wide).toHaveLength(70);
 		const narrow = await spark(surface, 60);
-		expect(narrow).toHaveLength(60 - 4);
+		expect(narrow).toHaveLength(60 - 2);
 		expect(wide.endsWith(narrow)).toBe(true);
 	}
 });
@@ -1351,6 +1394,43 @@ test("git shows the branch, what is uncommitted and the commits not pushed", asy
 	expect(await shows(/^git +feature \(no upstream\) · 3 uncommitted$/)).toBe(
 		true,
 	);
+});
+
+test("a git line too long for the title's row goes under it, the rule kept", async ($, on) => {
+	const { git } = await setup($, on);
+	git.status = "## main...origin/main [ahead 1]\n M hooks/register.tsx\n";
+	git.log = "8908b32\t880\tadd matrix rain\n";
+	await $.command.run({ command: "summary", args: "" } as never);
+	const line = "main → origin/main · 1 uncommitted · ↑1 ↓0";
+	for (const surface of ["terminal", "desktop"] as const) {
+		for (const bodyColumns of [40, 100]) {
+			const ui = await $.ui.mount({
+				plugin: "summary",
+				surface,
+				...PANE,
+				props: { ...PANE.props, bodyColumns },
+			});
+			const isUnder = bodyColumns === 40;
+			// the rule in git's color: after the title alone at 40, where the
+			// line beside it would leave the rule no cell; after both at 100
+			const rule = (await ui.findAll({ type: "Text", text: /^─+$/ })).find(
+				(r) => r.props.color === C.peach,
+			);
+			expect(rule?.text).toHaveLength(
+				bodyColumns - 2 - "git".length - 1 - (isUnder ? 0 : 2 + cells(line)),
+			);
+			const shows = async (text: RegExp) =>
+				(await ui.find({ text })) !== undefined;
+			expect(
+				await shows(/^git {2}main → origin\/main · 1 uncommitted · ↑1 ↓0$/),
+			).toBe(!isUnder);
+			// under the title the line is a row of its own, the two spaces gone
+			expect(await shows(/^main → origin\/main · 1 uncommitted · ↑1 ↓0$/)).toBe(
+				isUnder,
+			);
+			await ui.unmount();
+		}
+	}
 });
 
 test("recent lists five rows, scheduled three at most", async ($, on) => {

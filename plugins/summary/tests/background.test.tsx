@@ -254,11 +254,11 @@ type Drawn = {
 const textOf = (n: Drawn | string): string =>
 	typeof n === "string" ? n : (n.children ?? []).map(textOf).join("");
 
-// a framed box in the tree whose text starts with `title`
+// a section in the tree: the column whose text starts with `title`
 const boxOf = (n: Drawn | string, title: string): Drawn | undefined =>
 	typeof n === "string"
 		? undefined
-		: n.props?.borderStyle !== undefined && textOf(n).startsWith(title)
+		: n.props?.flexDirection === "column" && textOf(n).startsWith(title)
 			? n
 			: (n.children ?? []).reduce<Drawn | undefined>(
 					(found, c) => found ?? boxOf(c, title),
@@ -376,10 +376,14 @@ test("background work that runs draws in the commands box, above the list: what 
 	for (const surface of ["terminal", "desktop"] as const) {
 		const ui = await pane(surface);
 		const { box, order, tasks, more, rows } = await drawnBox(ui);
-		// no box of its own: the commands box as it was, its title counting the
-		// list's commands
+		// no box of its own: the commands box as it was, its title ruled in its
+		// color and counting the list's commands
 		expect(await ui.find({ text: /^background/ })).toBeUndefined();
-		expect(box?.props?.borderColor).toBe(C.teal);
+		const [titleRow] = (box?.children ?? []) as Drawn[];
+		const rule = (titleRow?.children ?? []).find(
+			(n): n is Drawn => typeof n !== "string" && /^─+$/.test(textOf(n)),
+		);
+		expect(rule?.props?.color).toBe(C.teal);
 		expect(
 			await ui.find({ type: "Text", text: /^commands {2}2$/ }),
 		).toBeDefined();
@@ -408,10 +412,10 @@ test("a long description is cut by cells, bg and the time kept", async ($, on) =
 		const ui = await pane(surface, 60);
 		const [[row = ""] = []] = (await drawnBox(ui)).tasks;
 		await ui.unmount();
-		expect(row).toMatch(/^⠋ 벤치마크 (실행 )+실?… {2}bg 0s$/);
-		// inside the box's frame and padding
-		expect(cells(row)).toBeLessThanOrEqual(60 - 4);
-		expect(cells(row)).toBeGreaterThanOrEqual(60 - 4 - 1);
+		expect(row).toMatch(/^⠋ 벤치마크 (실행 )+(실행?)?… {2}bg 0s$/);
+		// inside the section's padding
+		expect(cells(row)).toBeLessThanOrEqual(60 - 2);
+		expect(cells(row)).toBeGreaterThanOrEqual(60 - 2 - 1);
 	}
 });
 
@@ -1349,9 +1353,9 @@ test("the wheel finds the list under the rows of background work, and counts the
 	await clock.advance(10_000);
 	// the pane drawn once, where the wheel then finds the list
 	await (await pane("terminal")).unmount();
-	// the header and the rule; recent of no work; the box's border and title; a
-	// task with its output line and one without
-	const top = 2 + 4 + 2 + (2 + 1);
+	// the header and the rule; recent of no work and the blank row under it;
+	// the commands title; a task with its output line and one without
+	const top = 2 + 3 + 1 + (2 + 1);
 
 	// nothing to scroll: the pane moves
 	await wheel($, top);
