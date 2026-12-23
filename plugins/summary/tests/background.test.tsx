@@ -6,6 +6,7 @@ import {
 	lastLine,
 	notifiedEnds,
 	outputEnd,
+	plainTree,
 	uptime,
 } from "../hooks/format";
 import {
@@ -1414,6 +1415,41 @@ test("uptime counts seconds, then minutes, then hours and minutes", () => {
 	expect(uptime((26 * 60 + 5) * 60_000)).toBe("26h05m");
 });
 
+test("plainTree leaves out what the engine refuses in a text child, a clean node kept as it is", () => {
+	const row = { type: "Text", props: {}, children: ["ok\tgo\rnow"] };
+	const clean = { type: "Box", props: { key: "k" }, children: [row, "plain"] };
+	// nothing refused: the same objects, so a Button keeps its handle
+	expect(plainTree(clean)).toBe(clean);
+
+	const dirty = {
+		type: "Box",
+		props: { key: "k" },
+		children: [
+			"a\u0003b",
+			{
+				type: "Text",
+				props: { color: "red" },
+				children: ["\u001b[31mred\u001b[0m\u009b\u007f", row],
+			},
+			row,
+		],
+	};
+	const out = plainTree(dirty);
+	expect(out).toEqual({
+		type: "Box",
+		props: { key: "k" },
+		children: [
+			"ab",
+			{ type: "Text", props: { color: "red" }, children: ["red", row] },
+			row,
+		],
+	});
+	expect(out.children[2]).toBe(row);
+	expect(plainTree("a\u0000b")).toBe("ab");
+	expect(plainTree(null)).toBeNull();
+	expect(plainTree(undefined)).toBeUndefined();
+});
+
 test("lastLine takes the last line that shows something, as a terminal would leave it", () => {
 	expect(lastLine("a\nb\n")).toBe("b");
 	expect(lastLine("a\n\n  \n")).toBe("a");
@@ -1426,6 +1462,8 @@ test("lastLine takes the last line that shows something, as a terminal would lea
 	expect(lastLine("10%\r50%\r100%\r\n")).toBe("100%");
 	expect(lastLine("step 1\nstep 2\r")).toBe("step 2");
 	expect(lastLine("a\tb\u0000")).toBe("a b");
+	// the C1 controls, which the engine refuses in a tree as it does the C0 ones
+	expect(lastLine("a\u009bb\u0085")).toBe("ab");
 	// a range of bytes that began inside a character
 	expect(lastLine("\ufffd글 로그")).toBe("글 로그");
 	expect(lastLine("x".repeat(300))).toHaveLength(200);

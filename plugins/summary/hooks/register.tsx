@@ -23,6 +23,8 @@ import {
 	notifiedEnds,
 	type OutputEnd,
 	outputEnd,
+	plain,
+	plainTree,
 	rtkGain,
 	short,
 	totalTokens,
@@ -151,7 +153,7 @@ const oneRow = (s: string) =>
 	cut(
 		s
 			.split("\n")
-			.map((l) => l.trim())
+			.map((l) => plain(l).trim())
 			.filter(Boolean)
 			.join(" ↵ "),
 		200,
@@ -255,7 +257,8 @@ const refreshRepo = async ($: EngineInterface, root: string, head: string) => {
 					.map(([hash = "", at = "0", ...subject]) => ({
 						hash,
 						at: Number(at) * 1000,
-						subject: subject.join("\t"),
+						// a subject can hold one (a title pasted with ^C in it)
+						subject: plain(subject.join("\t")),
 					}))
 			: [];
 	const next: RepoState = {
@@ -1418,7 +1421,7 @@ export const register: Register = (on) => {
 
 	on("ui.render", { component: "Pane", requestId: PANE }, async ($, e) => {
 		paneTop = e.props.scroll.offset;
-		return paneView({
+		const view = paneView({
 			e,
 			els: $.ui.resolve(e),
 			t: await $.clock.now(),
@@ -1455,5 +1458,8 @@ export const register: Register = (on) => {
 				historyTop = row;
 			},
 		});
+		// one control character in any row and the engine draws nothing of the
+		// pane: whatever a row quotes from outside leaves here without them
+		return plainTree(view);
 	});
 };

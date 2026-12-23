@@ -1396,6 +1396,24 @@ test("git shows the branch, what is uncommitted and the commits not pushed", asy
 	);
 });
 
+// The engine refuses a whole tree for one control character in a text child,
+// and the pane then draws nothing: a squash-merge title pasted with ^C in it
+// emptied the pane in every session of that repository.
+test("a control character in a commit subject is left out, the pane still drawing", async ($, on) => {
+	const { git, shows } = await setup($, on);
+	git.status = "## main...origin/main\n";
+	git.log = [
+		"3f2a9c1\t880\tbump the chart\u0003 (#12)",
+		"8908b32\t400\t\u001b[31mred\u001b[0m \u009bfix\u007f",
+		"",
+	].join("\n");
+	await $.command.run({ command: "summary", args: "" } as never);
+	expect(await shows(/^✓ 3f2a9c1 +2m bump the chart \(#12\)$/)).toBe(true);
+	expect(await shows(/^✓ 8908b32 +10m red fix$/)).toBe(true);
+	expect(await shows(/^recent$/)).toBe(true);
+	expect(await shows(/^turn time$/)).toBe(true);
+});
+
 test("a git line too long for the title's row goes under it, the rule kept", async ($, on) => {
 	const { git } = await setup($, on);
 	git.status = "## main...origin/main [ahead 1]\n M hooks/register.tsx\n";

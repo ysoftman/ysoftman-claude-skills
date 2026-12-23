@@ -511,6 +511,19 @@ test("the commands box stands right under recent, the alerts above both", async 
 	}
 });
 
+// one control character anywhere in the tree empties the pane, so it is left
+// out where the tree leaves the hook, whichever row quoted it
+test("a command holding a control character still draws, the character left out", async ($, on) => {
+	const { bash, pane } = setup($, on);
+	await bash("printf 'a\u0007b\u009bc'");
+
+	for (const surface of ["terminal", "desktop"] as const) {
+		const ui = await pane(surface, 140);
+		expect((await drawnPane(ui)).rows).toEqual(["✓ printf 'abc'  0s"]);
+		await ui.unmount();
+	}
+});
+
 test("the commands box draws to the pane's width", async ($, on) => {
 	const { bash, pane } = setup($, on);
 	const long = `echo ${"x".repeat(95)}`;

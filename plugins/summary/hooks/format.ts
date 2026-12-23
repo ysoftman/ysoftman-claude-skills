@@ -67,7 +67,38 @@ const ESCAPE =
 	/\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[ -/]*[0-Z\\-~])/g;
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters themselves are what goes
-const CONTROL = /[\u0000-\u001f\u007f]/g;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
+
+// What the engine refuses in a text child: every control character but the
+// tab and the line ends (2.1.356). One of them and it draws nothing of the
+// pane, the rows that hold none included.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the control characters themselves are what goes
+const REFUSED = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
+
+// Text from outside (a commit subject, a command, a model's answer) as the
+// engine draws it: an escape sequence goes whole, then the control characters.
+export const plain = (s: string) => s.replace(ESCAPE, "").replace(REFUSED, "");
+
+// A render tree with every text child plain. A node nothing was taken from
+// stays the same object.
+export const plainTree = <T>(node: T): T => {
+	if (typeof node === "string") {
+		return plain(node) as T;
+	}
+	if (Array.isArray(node)) {
+		const items = node.map(plainTree);
+		return (items.some((item, i) => item !== node[i]) ? items : node) as T;
+	}
+	if (node === null || typeof node !== "object") {
+		return node;
+	}
+	const { children } = node as { children?: unknown };
+	if (!Array.isArray(children)) {
+		return node;
+	}
+	const kept = plainTree(children);
+	return kept === children ? node : { ...node, children: kept };
+};
 
 // The last line of a command's output that shows something: escape sequences
 // off, and of a line redrawn in place (\r, a progress bar) what stands last.
