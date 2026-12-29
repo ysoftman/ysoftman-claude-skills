@@ -36,8 +36,10 @@ import type { Rain } from "./rain";
 import { RAIN, RAIN_ROWS, rainCells, rainMessage } from "./rain";
 import { isBusy, isOpenRun } from "./status";
 import {
+	byFamily,
 	C,
 	CHECKS,
+	familyOf,
 	GLOW,
 	modelColor,
 	PANE,
@@ -110,6 +112,9 @@ export type Area = { box: ScrollBox; rows: number } & (
 // as an Area's, the rows they take and the cards a line has.
 export type Cards = { fromEnd: number; rows: number; perRow: number };
 
+// the cells between the turns' bars and the names of their models
+const LEGEND_GAP = 2;
+
 // the cells between two shortcuts
 const KEYS_GAP = 2;
 
@@ -178,23 +183,37 @@ export const paneView = ({
 		number,
 		number,
 	];
-	const spark = marks.slice(-inner);
+	// the models of the turns, named beside the bars in their colors: a name a
+	// row, a second to a row past those
+	const families = [
+		...new Set(
+			marks.slice(-inner).flatMap((m) => familyOf(m.model ?? "") || []),
+		),
+	].sort(byFamily);
+	const legend = Array.from({ length: SPARK_ROWS }, (_, i) =>
+		families.filter((_, k) => k % SPARK_ROWS === i),
+	);
+	const legendCells = Math.max(...legend.map((l) => cells(l.join(" "))));
+	const spark = marks.slice(
+		-(inner - (legendCells === 0 ? 0 : LEGEND_GAP + legendCells)),
+	);
 	const longest = Math.max(1, ...spark.map((m) => m.ms));
 	// a turn's bar, an eighth of a row at least, in each row from the top down
 	const steps = SPARK.length;
 	const sparkRows = Array.from({ length: SPARK_ROWS }, (_, i) => {
 		const under = (SPARK_ROWS - 1 - i) * steps;
-		// neighbors of one color in one piece
-		const pieces: { ok: boolean; text: string }[] = [];
-		for (const { ms, ok } of spark) {
+		// neighbors that look alike in one piece
+		const pieces: { ok: boolean; color: string; text: string }[] = [];
+		for (const { ms, ok, model } of spark) {
+			const color = model === undefined ? C.overlay : modelColor(model);
 			const high = Math.max(1, Math.ceil((ms / longest) * SPARK_ROWS * steps));
 			const cell =
 				high <= under ? " " : (SPARK[Math.min(steps, high - under) - 1] ?? "");
 			const last = pieces.at(-1);
-			if (last?.ok === ok) {
+			if (last?.ok === ok && last.color === color) {
 				last.text += cell;
 			} else {
-				pieces.push({ ok, text: cell });
+				pieces.push({ ok, color, text: cell });
 			}
 		}
 		return pieces;
@@ -722,14 +741,30 @@ export const paneView = ({
 				{spark.length === 0 ? (
 					<Text color={C.overlay}>no turn yet</Text>
 				) : (
-					<Box flexDirection="column" mono>
-						{sparkRows.map((pieces) => (
-							<Text wrap="truncate-end">
-								{pieces.map((p) => (
-									<Text color={p.ok ? C.green : C.red}>{p.text}</Text>
+					<Box gap={LEGEND_GAP}>
+						<Box flexDirection="column" flexShrink={0} mono>
+							{sparkRows.map((pieces) => (
+								<Text wrap="truncate-end">
+									{pieces.map((p) => (
+										// one aborted or failed is dim
+										<Text color={p.color} dimColor={!p.ok}>
+											{p.text}
+										</Text>
+									))}
+								</Text>
+							))}
+						</Box>
+						{legendCells > 0 && (
+							<Box flexDirection="column" flexShrink={0}>
+								{legend.map((names) => (
+									<Box gap={1}>
+										{names.map((name) => (
+											<Text color={modelColor(name)}>{name}</Text>
+										))}
+									</Box>
 								))}
-							</Text>
-						))}
+							</Box>
+						)}
 					</Box>
 				)}
 			</Box>

@@ -952,27 +952,20 @@ test("turn time always shows, drawing a bar three rows high at most for every ma
 	const box = kids((await ui.drawn()) as unknown as Node).find((b) =>
 		textOf(b).startsWith("turn time"),
 	);
-	const rows = kids(kids(box).at(-1));
+	const rows = kids(kids(kids(box).at(-1))[0]);
 	expect(rows.map(textOf)).toEqual([" █  ", " █▄ ", "▃██▆"]);
-	// the aborted one is red, of which only the last row has some
+	// no model seen: gray, the aborted one dim, and no name beside them
 	expect(
-		rows.map((row) =>
-			kids(row).map((piece) => [textOf(piece), piece.props?.color]),
-		),
+		kids(rows[2]).map((p) => [
+			textOf(p),
+			p.props?.color,
+			p.props?.dimColor === true,
+		]),
 	).toEqual([
-		[
-			[" █ ", C.green],
-			[" ", C.red],
-		],
-		[
-			[" █▄", C.green],
-			[" ", C.red],
-		],
-		[
-			["▃██", C.green],
-			["▆", C.red],
-		],
+		["▃██", C.overlay, false],
+		["▆", C.overlay, true],
 	]);
+	expect(kids(kids(box).at(-1))).toHaveLength(1);
 	await ui.unmount();
 	expect(await shows(/^turn time {2}4 turns · avg 4s · max 8s$/)).toBe(true);
 	expect(await shows(/^no turn yet$/)).toBe(false);
@@ -2090,6 +2083,90 @@ test("a commit subject too long for its row is cut, the time after it kept", asy
 			// a wide character may leave the last cell
 			expect(cells(row?.text ?? "")).toBeLessThanOrEqual(bodyColumns - 2);
 			expect(cells(row?.text ?? "")).toBeGreaterThanOrEqual(bodyColumns - 3);
+		}
+	}
+});
+
+test("turn time colors each turn's bar by its model, the models named beside them", async ($, on) => {
+	await setup($, on);
+	const turn = async (id: string, model: string, reason?: "aborted") => {
+		for await (const _ of $.turn.step({
+			turnId: id,
+			index: 0,
+			model,
+			effort: "high",
+			messageCount: 1,
+		})) {
+		}
+		await $.turn.complete({ ...finish(id, "", reason), durationMs: 8_000 });
+	};
+	await turn("t1", "claude-haiku-5-5");
+	await turn("t2", "claude-sonnet-5-6");
+	await turn("t3", "claude-opus-5-6");
+	await turn("t4", "claude-opus-5-6");
+	await turn("t5", "claude-opus-5-6", "aborted");
+	await turn("t6", "claude-fable-5-2");
+	const colors = [C.teal, C.blue, C.peach, C.mauve];
+	expect(new Set(colors).size).toBe(4);
+
+	for (const surface of ["terminal", "desktop"] as const) {
+		const ui = await $.ui.mount({ plugin: "summary", surface, ...PANE });
+		const bars = (await ui.findAll({ type: "Text", text: /^█+$/ })).filter(
+			(d) => d.children?.length === 1 && d.props.color !== undefined,
+		);
+		const names = await ui.findAll({
+			type: "Text",
+			text: /^(fable|opus|sonnet|haiku)$/,
+		});
+		await ui.unmount();
+		const pieces = [
+			["█", C.teal, false],
+			["█", C.blue, false],
+			["██", C.peach, false],
+			["█", C.peach, true],
+			["█", C.mauve, false],
+		];
+		expect(
+			bars
+				.slice(0, 15)
+				.map((d) => [d.text, d.props.color, d.props.dimColor === true]),
+		).toEqual([...pieces, ...pieces, ...pieces]);
+		// the biggest first, three rows, the fourth beside the first
+		expect(names.map((d) => [d.text, d.props.color])).toEqual([
+			["fable", C.mauve],
+			["haiku", C.teal],
+			["opus", C.peach],
+			["sonnet", C.blue],
+		]);
+	}
+});
+
+test("the bars give way to the models' names, no row wider than the pane", async ($, on) => {
+	await setup($, on);
+	for (const i of Array.from({ length: 70 }, (_, n) => n)) {
+		for await (const _ of $.turn.step({
+			turnId: `t${i}`,
+			index: 0,
+			model: "claude-sonnet-5-6",
+			messageCount: 1,
+		})) {
+		}
+		await $.turn.complete(finish(`t${i}`, ""));
+	}
+	for (const surface of ["terminal", "desktop"] as const) {
+		for (const [bodyColumns, bars] of [
+			[60, 58 - 2 - "sonnet".length],
+			[140, 70],
+		] as const) {
+			const ui = await $.ui.mount({
+				plugin: "summary",
+				surface,
+				...PANE,
+				props: { ...PANE.props, bodyColumns },
+			});
+			const row = await ui.find({ type: "Text", text: /^█{20,}$/ });
+			await ui.unmount();
+			expect(row?.text).toHaveLength(bars);
 		}
 	}
 });

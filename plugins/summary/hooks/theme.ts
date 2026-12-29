@@ -79,9 +79,23 @@ export const CHECKS: Record<
 	pending: { text: "CI ⋯ running", color: C.yellow },
 };
 
-export const modelColor = (model: string) =>
-	model.startsWith("opus")
-		? C.peach
-		: model.startsWith("haiku")
-			? C.teal
-			: C.blue;
+// the model families by size, each in a color of its own
+const MODELS: Record<string, string> = {
+	fable: C.mauve,
+	opus: C.peach,
+	sonnet: C.blue,
+	haiku: C.teal,
+};
+
+export const familyOf = (model: string) => model.split("-")[0] ?? "";
+
+export const modelColor = (model: string) => MODELS[familyOf(model)] ?? C.blue;
+
+// biggest first, those not known last
+export const byFamily = (a: string, b: string) => {
+	const rank = (family: string) => {
+		const at = Object.keys(MODELS).indexOf(family);
+		return at < 0 ? Number.POSITIVE_INFINITY : at;
+	};
+	return rank(a) === rank(b) ? a.localeCompare(b) : rank(a) - rank(b);
+};

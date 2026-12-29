@@ -1307,7 +1307,12 @@ export const register: Register = (on) => {
 		}
 		if (id === undefined) {
 			await noteTool($, undefined);
-			const mark: TurnMark = { ms: e.durationMs, ok: e.reason === "answer" };
+			const [model = ""] = (await read($, mainModel)).split(" · ");
+			const mark: TurnMark = {
+				ms: e.durationMs,
+				ok: e.reason === "answer",
+				...(model === "" ? {} : { model }),
+			};
 			await update($, turns, (list) => [...list, mark].slice(-TURNS_MAX));
 			if (loaded.length > 0) {
 				const endedAt = await $.clock.now();
