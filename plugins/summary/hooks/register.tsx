@@ -1452,6 +1452,7 @@ export const register: Register = (on) => {
 			if (e.pointer === undefined) {
 				return next(e);
 			}
+			const { column } = e.pointer;
 			// the window's row now: e.offset less e.by, unless clamped at an edge
 			const last = Math.max(0, e.contentRows - e.bodyRows);
 			const top = e.offset > 0 && e.offset < last ? e.offset - e.by : paneTop;
@@ -1468,7 +1469,13 @@ export const register: Register = (on) => {
 			}
 			const area = areas.find((a) => {
 				const first = "top" in a ? a.top : end - a.fromEnd;
-				return row >= first && row < first + a.rows;
+				const [left, right] = a.columns ?? [0, Number.POSITIVE_INFINITY];
+				return (
+					row >= first &&
+					row < first + a.rows &&
+					column >= left &&
+					column < right
+				);
 			});
 			if (area !== undefined) {
 				// at either end the pane moves

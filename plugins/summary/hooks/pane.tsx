@@ -103,14 +103,24 @@ export type ScrollBox = "crons" | "recents" | "git" | "skills" | "mcp";
 // A box's rows in the tree: their first one, from the tree's top or its end,
 // whichever the rows between are known to. The end leaves out the blank rows
 // that fill the pane.
-export type Area = { box: ScrollBox; rows: number } & (
-	| { top: number }
-	| { fromEnd: number }
-);
+// `columns`: the first and the one past the last, where two boxes share rows.
+export type Area = {
+	box: ScrollBox;
+	rows: number;
+	columns?: [number, number];
+} & ({ top: number } | { fromEnd: number });
 
 // Where the agents' cards stand: their first row counted from the tree's end
 // as an Area's, the rows they take and the cards a line has.
 export type Cards = { fromEnd: number; rows: number; perRow: number };
+
+// The cells between skills and mcp side by side, and the fewest each needs for
+// that: a skill with its model and time.
+const PAIR_GAP = 2;
+const PAIR_MIN = 34;
+
+// the fewest cells a cut tool name still says something in
+const TOOL_MIN = 6;
 
 // the cells between the turns' bars and the names of their models
 const LEGEND_GAP = 2;
@@ -393,18 +403,26 @@ export const paneView = ({
 	// link above the commits is a guess, which only a pane with rows to fill
 	// needs.
 	const mcpRows = Math.min(SHOWN, servers.length);
-	const mcpFromEnd =
+	const skillsRows = Math.max(1, runsShown.length);
+	const belowMcp =
 		cardsFromEnd +
 		1 +
 		(titleRows("turn time", turnStats, inner) +
 			(spark.length === 0 ? 1 : SPARK_ROWS) +
 			1) +
-		(gain === null ? 0 : 1 + 2 + 1) +
-		1 +
-		mcpRows;
-	const skillsRows = Math.max(1, runsShown.length);
-	const skillsFromEnd =
-		(servers.length === 0 ? mcpFromEnd - 1 : mcpFromEnd + 1) + 1 + skillsRows;
+		(gain === null ? 0 : 1 + 2 + 1);
+	// skills and mcp share their rows where each has cells enough
+	const half = Math.floor((inner - PAIR_GAP) / 2);
+	const isPaired = servers.length > 0 && half >= PAIR_MIN;
+	const skillsRoom = isPaired ? half : inner;
+	const mcpRoom = isPaired ? inner - PAIR_GAP - half : inner;
+	const pairFromEnd = belowMcp + 1 + Math.max(skillsRows, mcpRows);
+	const mcpFromEnd = isPaired ? pairFromEnd : belowMcp + 1 + mcpRows;
+	const skillsFromEnd = isPaired
+		? pairFromEnd
+		: (servers.length === 0 ? belowMcp : mcpFromEnd + 1) + 1 + skillsRows;
+	// where the gap between them is halved, the pane's padding counted
+	const split = 1 + half + PAIR_GAP / 2;
 	const gitRows = Math.max(1, commitsShown.length);
 	const gitFromEnd = skillsFromEnd + 1 + 1 + gitRows;
 	// The commands list's first row in the tree, for the wheel: the header and
@@ -423,8 +441,18 @@ export const paneView = ({
 			{ box: "crons", top: 3, rows: cronsShown.length },
 			{ box: "recents", top: recentsTop, rows: recentsRows },
 			{ box: "git", fromEnd: gitFromEnd, rows: gitRows },
-			{ box: "skills", fromEnd: skillsFromEnd, rows: skillsRows },
-			{ box: "mcp", fromEnd: mcpFromEnd, rows: mcpRows },
+			{
+				box: "skills",
+				fromEnd: skillsFromEnd,
+				rows: skillsRows,
+				...(isPaired ? { columns: [0, split] as [number, number] } : {}),
+			},
+			{
+				box: "mcp",
+				fromEnd: mcpFromEnd,
+				rows: mcpRows,
+				...(isPaired ? { columns: [split, width] as [number, number] } : {}),
+			},
 		],
 		historyTop +
 			// a line says so when there is no command at all
@@ -443,6 +471,101 @@ export const paneView = ({
 			room: inner,
 			...(note === undefined ? {} : { note }),
 		});
+
+	const skillsList = [
+		scrollTitle({
+			els,
+			title: "skills",
+			color: C.blue,
+			room: skillsRoom,
+			at: runsFrom,
+			rows: SHOWN,
+			count: runs.length,
+			onScroll: (by) => onBoxScroll("skills", by),
+			keyPrefix: "skills",
+		}),
+		...(runs.length === 0
+			? [<Text color={C.overlay}>no skill yet</Text>]
+			: runsShown.map((r) => {
+					const names = r.skills.join(", ");
+					const by = r.agent === undefined ? "" : ` @${r.agent}`;
+					const took = elapsed((r.endedAt ?? t) - r.startedAt);
+					const roomBy = (model: string) =>
+						skillsRoom -
+						2 -
+						cells(by) -
+						(model === "" ? 0 : 1 + cells(model)) -
+						1 -
+						cells(took);
+					// the names matter most: the effort, the model's version and then
+					// the model leave the row before they are cut
+					const model =
+						[
+							[r.model, r.effort].filter(Boolean).join(" · "),
+							r.model,
+							familyOf(r.model),
+						].find((said) => cells(names) <= roomBy(said)) ?? "";
+					return (
+						<Text wrap="truncate-end">
+							{r.result === undefined ? (
+								<Text color={C.peach}>{spin}</Text>
+							) : (
+								<Text color={RUN[r.result].color}>{RUN[r.result].icon}</Text>
+							)}{" "}
+							<Text
+								bold={r.result === undefined}
+								color={r.result === undefined ? C.text : C.subtext}
+							>
+								{fit(names, Math.max(1, roomBy(model)))}
+							</Text>
+							{by !== "" && <Text color={C.overlay}>{by}</Text>}
+							{model !== "" && (
+								<Text color={modelColor(r.model)}>{` ${model}`}</Text>
+							)}{" "}
+							<Text color={C.overlay}>{took}</Text>
+						</Text>
+					);
+				})),
+	];
+	const mcpList = [
+		scrollTitle({
+			els,
+			title: "mcp",
+			color: C.pink,
+			room: mcpRoom,
+			at: mcpFrom,
+			rows: SHOWN,
+			count: servers.length,
+			onScroll: (by) => onBoxScroll("mcp", by),
+			keyPrefix: "mcp",
+		}),
+		...servers.slice(mcpFrom, mcpFrom + SHOWN).map((s) => {
+			const calls = `×${s.calls}`;
+			const when = ago(t - s.at);
+			// the server matters most: the tool gives way, then who called it
+			const free = mcpRoom - 2 - 1 - cells(calls) - 1 - cells(when);
+			const agent = s.agent === undefined ? "" : ` @${s.agent}`;
+			const by = cells(s.server) + cells(agent) <= free ? agent : "";
+			const server = fit(s.server, Math.max(1, free));
+			const toolRoom = free - cells(server) - cells(by) - 1;
+			return (
+				<Text wrap="truncate-end">
+					{s.running > 0 || s.result === undefined ? (
+						<Text color={C.peach}>{spin}</Text>
+					) : (
+						<Text color={MARK[s.result].color}>{MARK[s.result].icon}</Text>
+					)}{" "}
+					<Text color={C.text}>{server}</Text>{" "}
+					<Text color={C.overlay}>{calls}</Text>
+					{toolRoom >= Math.min(TOOL_MIN, cells(s.tool)) && (
+						<Text color={C.subtext}>{` ${fit(s.tool, toolRoom)}`}</Text>
+					)}
+					{by !== "" && <Text color={C.overlay}>{by}</Text>}{" "}
+					<Text color={C.overlay}>{when}</Text>
+				</Text>
+			);
+		}),
+	];
 
 	return (
 		<Box
@@ -632,76 +755,23 @@ export const paneView = ({
 					);
 				})}
 			</Box>
-			<Box flexDirection="column" marginBottom={1} paddingX={1}>
-				{scrollTitle({
-					els,
-					title: "skills",
-					color: C.blue,
-					room: inner,
-					at: runsFrom,
-					rows: SHOWN,
-					count: runs.length,
-					onScroll: (by) => onBoxScroll("skills", by),
-					keyPrefix: "skills",
-				})}
-				{runs.length === 0 ? (
-					<Text color={C.overlay}>no skill yet</Text>
-				) : (
-					runsShown.map((r) => (
-						<Text wrap="truncate-end">
-							{r.result === undefined ? (
-								<Text color={C.peach}>{spin}</Text>
-							) : (
-								<Text color={RUN[r.result].color}>{RUN[r.result].icon}</Text>
-							)}{" "}
-							<Text
-								bold={r.result === undefined}
-								color={r.result === undefined ? C.text : C.subtext}
-							>
-								{r.skills.join(", ")}
-							</Text>
-							{r.agent !== undefined && (
-								<Text color={C.overlay}>{` @${r.agent}`}</Text>
-							)}{" "}
-							<Text color={modelColor(r.model)}>
-								{[r.model, r.effort].filter(Boolean).join(" · ")}
-							</Text>{" "}
-							<Text color={C.overlay}>
-								{elapsed((r.endedAt ?? t) - r.startedAt)}
-							</Text>
-						</Text>
-					))
-				)}
-			</Box>
-			{servers.length > 0 && (
+			{isPaired ? (
+				<Box marginBottom={1} paddingX={1} gap={PAIR_GAP}>
+					<Box flexDirection="column" width={skillsRoom} flexShrink={0}>
+						{skillsList}
+					</Box>
+					<Box flexDirection="column" width={mcpRoom} flexShrink={0}>
+						{mcpList}
+					</Box>
+				</Box>
+			) : (
 				<Box flexDirection="column" marginBottom={1} paddingX={1}>
-					{scrollTitle({
-						els,
-						title: "mcp",
-						room: inner,
-						color: C.pink,
-						at: mcpFrom,
-						rows: SHOWN,
-						count: servers.length,
-						onScroll: (by) => onBoxScroll("mcp", by),
-						keyPrefix: "mcp",
-					})}
-					{servers.slice(mcpFrom, mcpFrom + SHOWN).map((s) => (
-						<Text wrap="truncate-end">
-							{s.running > 0 || s.result === undefined ? (
-								<Text color={C.peach}>{spin}</Text>
-							) : (
-								<Text color={MARK[s.result].color}>{MARK[s.result].icon}</Text>
-							)}{" "}
-							<Text color={C.text}>{s.server}</Text>{" "}
-							<Text color={C.overlay}>{`×${s.calls}`}</Text>{" "}
-							<Text color={C.subtext}>{s.tool}</Text>
-							{s.agent !== undefined && (
-								<Text color={C.overlay}>{` @${s.agent}`}</Text>
-							)}{" "}
-							<Text color={C.overlay}>{ago(t - s.at)}</Text>
-						</Text>
-					))}
+					{skillsList}
+				</Box>
+			)}
+			{servers.length > 0 && !isPaired && (
+				<Box flexDirection="column" marginBottom={1} paddingX={1}>
+					{mcpList}
 				</Box>
 			)}
 			{gain !== null && (

@@ -170,6 +170,7 @@ const setup = ($: Engine, on: On, stored: Record<string, unknown> = {}) => {
 			offset: 0,
 			contentRows: TREE,
 		},
+		column = 5,
 	) =>
 		$.ui.scroll({
 			component: "Pane",
@@ -179,7 +180,7 @@ const setup = ($: Engine, on: On, stored: Record<string, unknown> = {}) => {
 			bodyRows: view.bodyRows ?? 40,
 			contentRows: view.contentRows,
 			origin: { kind: "person" },
-			...(row === undefined ? {} : { pointer: { column: 5, row } }),
+			...(row === undefined ? {} : { pointer: { column, row } }),
 		});
 	return {
 		drawn,
@@ -726,25 +727,41 @@ test("every list scrolls by its arrows, and by the wheel just where its rows are
 			for (const columns of [WIDE, NARROW, 100]) {
 				reset();
 				const root = await drawn(surface, columns);
-				// the rows of each list, by what is drawn
+				// the rows of each list, by what is drawn, and the columns where the
+				// wheel finds it: all, or a half where two boxes share rows
+				const sides = { left: 5, right: columns - 5 };
 				const expected: Record<string, number[]> = {};
+				const places: Record<string, (keyof typeof sides)[]> = {};
 				let row = 0;
 				for (const box of kids(root)) {
-					const name = Object.entries(boxes).find(([title]) =>
-						text(box).startsWith(title),
-					)?.[1];
-					if (name !== undefined) {
+					const isPair = box.props?.gap !== undefined;
+					for (const [i, part] of (isPair ? kids(box) : [box]).entries()) {
+						const name = Object.entries(boxes).find(([title]) =>
+							text(part).startsWith(title),
+						)?.[1];
+						if (name === undefined) {
+							continue;
+						}
 						// a pull request's rows, above the commits, do not scroll
 						const pull = name === "git" && isFull ? 3 : 0;
-						const first = row + rowsOf(kids(box)[0] ?? {}) + pull;
-						const end = row + rowsOf(box) - 1;
+						const first = row + rowsOf(kids(part)[0] ?? {}) + pull;
+						const end = row + rowsOf(part) - (isPair ? 0 : 1);
 						expected[name] = Array.from(
 							{ length: end - first },
-							(_, i) => first + i,
+							(_, n) => first + n,
 						);
+						places[name] = !isPair
+							? ["left", "right"]
+							: i === 0
+								? ["left"]
+								: ["right"];
 					}
 					row += rowsOf(box);
 				}
+				// side by side where the pane is wide enough for both
+				expect(places.mcp).toEqual(
+					!isFull ? undefined : columns === 100 ? ["right"] : ["left", "right"],
+				);
 				expect(Object.keys(expected)).toEqual(
 					Object.values(boxes).filter((b) => isFull || b !== "mcp"),
 				);
@@ -755,17 +772,25 @@ test("every list scrolls by its arrows, and by the wheel just where its rows are
 					{ offset: 0, contentRows: row, bodyRows: row },
 					{ offset: 0, contentRows: row + 25, bodyRows: row + 25 },
 				]) {
-					const found: Record<string, number[]> = {};
-					for (let r = 0; r < view.contentRows; r++) {
-						reset();
-						await wheel(r, 1, view);
-						for (const name of Object.keys(expected)) {
-							if ((at()[name] ?? 0) === 1) {
-								found[name] = [...(found[name] ?? []), r];
+					for (const [side, column] of Object.entries(sides)) {
+						const found: Record<string, number[]> = {};
+						for (let r = 0; r < view.contentRows; r++) {
+							reset();
+							await wheel(r, 1, view, column);
+							for (const name of Object.keys(expected)) {
+								if ((at()[name] ?? 0) === 1) {
+									found[name] = [...(found[name] ?? []), r];
+								}
 							}
 						}
+						expect(found).toEqual(
+							Object.fromEntries(
+								Object.entries(expected).filter(([name]) =>
+									places[name]?.includes(side as keyof typeof sides),
+								),
+							),
+						);
 					}
-					expect(found).toEqual(expected);
 				}
 
 				for (const [name, rows] of Object.entries(expected)) {
@@ -785,10 +810,78 @@ test("every list scrolls by its arrows, and by the wheel just where its rows are
 					// at the top the wheel up is the pane's
 					reset();
 					moves.splice(0);
-					await wheel(rows[0], -1, { offset: 0, contentRows: row });
+					await wheel(
+						rows[0],
+						-1,
+						{ offset: 0, contentRows: row },
+						sides[places[name]?.[0] ?? "left"],
+					);
 					expect(moves).toEqual([-1]);
 				}
 			}
 		}
 	}
+});
+
+test("side by side, the names of skills and servers are the last to be cut", async ($, on) => {
+	const { drawn, set } = setup($, on);
+	const rows = async (surface: Surface, title: string) => {
+		// the narrowest pane with the two side by side: 34 cells each
+		const root = await drawn(surface, 72);
+		const box = all(root).find(
+			(d) =>
+				d.props?.flexDirection === "column" &&
+				d.props.width === 34 &&
+				text(d).startsWith(title),
+		);
+		return kids(box ?? {})
+			.slice(1)
+			.map(text);
+	};
+	set(
+		"mcp",
+		[
+			{ server: "docs", tool: "search", agent: "issues" },
+			{ server: "docs", tool: "a_tool_with_a_long_name", agent: "issues" },
+			{ server: "a-server-of-23-letters-", tool: "search", agent: "issues" },
+		].map((s) => ({ ...s, calls: 1, running: 0, at: 995_000, result: "ok" })),
+	);
+	const run = (name: string) => ({
+		skills: [name],
+		model: "sonnet-5-6",
+		effort: "medium",
+		startedAt: 0,
+		endedAt: 5_000,
+		result: "done",
+	});
+	const long = "a-skill-name-longer-than-half-a-pane";
+	for (const surface of SURFACES) {
+		expect(await rows(surface, "mcp")).toEqual([
+			"✓ docs ×1 search @issues 5s",
+			"✓ docs ×1 a_tool_with_… @issues 5s",
+			"✓ a-server-of-23-letters- ×1 5s",
+		]);
+		for (const [name, row] of [
+			["jira", "✓ jira sonnet-5-6 · medium 5s"],
+			["sixteen-letters-", "✓ sixteen-letters- sonnet-5-6 5s"],
+			["twenty-two-letters-now", "✓ twenty-two-letters-now sonnet 5s"],
+			["a-skill-of-twenty-eight-char", "✓ a-skill-of-twenty-eight-char 5s"],
+			[long, `✓ ${long.slice(0, 28)}… 5s`],
+		] as const) {
+			set("runs", [run(name)]);
+			expect(await rows(surface, "skills")).toEqual([row]);
+			expect(cells(row)).toBeLessThanOrEqual(34);
+		}
+	}
+	set("mcp", [
+		{
+			server: "s".repeat(40),
+			tool: "search",
+			calls: 1,
+			running: 0,
+			at: 995_000,
+			result: "ok",
+		},
+	]);
+	expect(await rows("terminal", "mcp")).toEqual([`✓ ${"s".repeat(25)}… ×1 5s`]);
 });

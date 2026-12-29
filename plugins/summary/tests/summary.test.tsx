@@ -787,7 +787,8 @@ test("mcp lists servers newest first with calls, last tool and result", async ($
 
 	expect(await shows(/^mcp {2}1-3\/4$/)).toBe(true);
 	expect(
-		await shows(/^✓ atlassian ×2 getJiraIssueRemoteLinks @issues 0s$/),
+		// beside skills the tool's name gives way
+		await shows(/^✓ atlassian ×2 getJiraIssueRemoteLin… @issues 0s$/),
 	).toBe(true);
 	expect(await shows(/^■ chat ×1 send_message 5s$/)).toBe(true);
 	expect(await shows(/^✗ Google_Calendar ×1 list_events 5s$/)).toBe(true);
@@ -2172,6 +2173,94 @@ test("the bars give way to the models' names, no row wider than the pane", async
 			const row = await ui.find({ type: "Text", text: /^█{20,}$/ });
 			await ui.unmount();
 			expect(row?.text).toHaveLength(bars);
+		}
+	}
+});
+
+test("skills and mcp stand side by side in a pane wide enough, one under the other in a narrow one", async ($, on) => {
+	const { clock } = await setup($, on);
+	for await (const _ of $.turn.step({
+		turnId: "t0",
+		index: 0,
+		model: "claude-sonnet-5-6",
+		messageCount: 1,
+	})) {
+	}
+	const texts = async (surface: "terminal" | "desktop", columns: number) => {
+		const ui = await $.ui.mount({
+			plugin: "summary",
+			surface,
+			...PANE,
+			props: { ...PANE.props, bodyColumns: columns },
+		});
+		const root = (await ui.drawn()) as unknown as Drawn;
+		await ui.unmount();
+		const text = (n: Drawn | string): string =>
+			typeof n === "string" ? n : (n.children ?? []).map(text).join("");
+		const kids = (n: Drawn) =>
+			(n.children ?? []).filter((c): c is Drawn => typeof c === "object");
+		// the rows of the boxes that hold either title, box by box
+		return kids(root)
+			.filter((box) => /^(skills|mcp)/.test(text(box)))
+			.map((box) =>
+				/^skills.*mcp/s.test(text(box))
+					? kids(box).map((half) => ({
+							width: half.props?.width,
+							rows: kids(half).map(text),
+						}))
+					: [{ width: columns - 2, rows: kids(box).map(text) }],
+			);
+	};
+	// alone, skills has the pane's width
+	expect((await texts("terminal", 140)).map((b) => b.length)).toEqual([1]);
+
+	await $.prompt.submit({
+		text: "/jira list",
+		wait: false,
+		origin: { kind: "composer" },
+	});
+	for await (const _ of $.turn.step({
+		turnId: "t1",
+		index: 0,
+		model: "claude-sonnet-5-6",
+		effort: "medium",
+		messageCount: 1,
+	})) {
+	}
+	await $.tool.call({
+		tool: "mcp__docs__a_tool_with_a_name_longer_than_half_a_pane_has_cells_for",
+	} as never);
+	await clock.advance(5_000);
+	for (const surface of ["terminal", "desktop"] as const) {
+		for (const [columns, boxes] of [
+			[60, [1, 1]],
+			[71, [1, 1]],
+			[72, [2]],
+			[100, [2]],
+		] as const) {
+			const drawn = await texts(surface, columns);
+			expect([columns, drawn.map((b) => b.length)]).toEqual([
+				columns,
+				[...boxes],
+			]);
+			const [skills, mcp] = drawn.flat();
+			// what is cut is the tool's name, not the time after it
+			expect(skills?.rows[1]).toMatch(/ jira sonnet-5-6 · medium \ds$/);
+			expect(mcp?.rows[1]).toMatch(
+				columns < 72
+					? /^✓ docs ×1 a_tool_with\S* \ds$/
+					: /^✓ docs ×1 a_tool_with.*… \ds$/,
+			);
+			for (const { width, rows } of drawn.flat()) {
+				for (const row of rows) {
+					expect(cells(row)).toBeLessThanOrEqual(Number(width));
+				}
+			}
+			if (drawn.length === 1) {
+				expect(Number(skills?.width) + 2 + Number(mcp?.width)).toBe(
+					columns - 2,
+				);
+			}
 		}
 	}
 });
