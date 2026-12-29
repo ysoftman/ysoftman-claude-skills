@@ -2,7 +2,7 @@ import type { AgentStatus, On } from "claude-code";
 import type { Engine } from "claude-code/testing";
 import { expect, mock, test } from "claude-code/testing";
 import { nextFire } from "../hooks/cron";
-import { cells, wrap } from "../hooks/format";
+import { bar, cells, rtkCommands, tokensOf, wrap } from "../hooks/format";
 import { HISTORY_ROWS } from "../hooks/history";
 import { remoteRepo } from "../hooks/pr";
 import { rainSpeed } from "../hooks/rain";
@@ -79,6 +79,26 @@ const RTK_GAIN =
 const RTK_PROJECT =
 	'{"summary":{"total_commands":429,"total_input":136468,"total_output":103675,"total_saved":32793,"avg_savings_pct":24.03,"total_time_ms":118498,"avg_time_ms":276,"oversized_excluded":0}}';
 
+// what `rtk gain --text` prints
+const RTK_TEXT = `RTK Token Savings (Global Scope)
+════════════════════════════════════════
+
+Total commands:    12123
+Tokens saved:      849.1K (24.9%)
+Efficiency meter: ██████░░░░░░░░░░░░░░░░░░ 24.9%
+
+By Command
+────────────────────────────────────────────────────────────────────────
+  #  Command                   Count   Saved  Total%    Time  Impact    
+────────────────────────────────────────────────────────────────────────
+ 1.  rtk read                  11031  600.0K   91.4%     0ms  ██████████
+ 2.  rtk git show v1.0.0:s...      1  150.0K  100.0%    27ms  ███░░░░░░░
+ 3.  rtk grep                    980   75.5K   30.1%   14.3s  █░░░░░░░░░
+ 4.  rtk go test ./...             3    9.0K   97.7%    1m5s  ░░░░░░░░░░
+ 5.  rtk:toml make build           2     812   12.0%   551ms  ░░░░░░░░░░
+────────────────────────────────────────────────────────────────────────
+`;
+
 const setup = async (
 	$: Engine,
 	on: On,
@@ -87,6 +107,7 @@ const setup = async (
 		gh?: Partial<Gh>;
 		ps?: string;
 		rtk?: string;
+		rtkText?: string;
 		// the plugin holding /panes
 		holder?: string;
 	} = {},
@@ -129,10 +150,12 @@ const setup = async (
 	});
 	const git = { status: start.status ?? "", log: "" };
 	const gh: Gh = { remote: "", reply: "", exitCode: 0, calls: [], ...start.gh };
-	// rtk is not installed unless a test gives its reply; -p answers `project`
+	// rtk is not installed unless a test gives its reply; -p answers `project`,
+	// --text `text`, a flag it does not know unless a test gives that
 	const rtk = {
 		reply: start.rtk,
 		project: RTK_PROJECT,
+		text: start.rtkText,
 		calls: [] as string[][],
 		cwds: [] as (string | undefined)[],
 	};
@@ -144,10 +167,15 @@ const setup = async (
 			if (rtk.reply === undefined) {
 				return { deny: "spawn rtk ENOENT" };
 			}
+			const isText = e.argv.includes("--text");
 			return {
 				value: {
-					exitCode: 0,
-					stdout: e.argv.includes("-p") ? rtk.project : rtk.reply,
+					exitCode: isText && rtk.text === undefined ? 2 : 0,
+					stdout: isText
+						? (rtk.text ?? "")
+						: e.argv.includes("-p")
+							? rtk.project
+							: rtk.reply,
 					stderr: "",
 					isStdoutTruncated: false,
 					isStderrTruncated: false,
@@ -811,18 +839,22 @@ test("rtk shows what it saved everywhere and in this project", async ($, on) => 
 	expect(rtk.calls).toEqual([
 		["rtk", "gain", "-f", "json"],
 		["rtk", "gain", "-p", "-f", "json"],
+		["rtk", "gain", "--text"],
 	]);
 	// the project is the repository, not where the shell stands
-	expect(rtk.cwds).toEqual([undefined, "/repo"]);
+	expect(rtk.cwds).toEqual([undefined, "/repo", undefined]);
 	expect(await shows(/^rtk$/)).toBe(true);
-	expect(await shows(/^all {5}849k saved 24\.9% ×12123$/)).toBe(true);
-	expect(await shows(/^project {2}33k saved 24\.0% {3}×429$/)).toBe(true);
+	expect(
+		await shows(
+			/^all 849k saved 24\.9% ×12123 {2}project 33k saved 24\.0% ×429$/,
+		),
+	).toBe(true);
 
 	// a render runs nothing; the end of a main turn reads again
 	rtk.reply = RTK_GAIN.replace("849132", "851900");
-	expect(rtk.calls.length).toBe(2);
+	expect(rtk.calls.length).toBe(3);
 	await $.turn.complete(finish("t1", ""));
-	expect(await shows(/^all {5}852k saved 24\.9% ×12123$/)).toBe(true);
+	expect(await shows(/^all 852k saved 24\.9% ×12123 {2}project /)).toBe(true);
 
 	// rtk gone since: the box goes with it
 	rtk.reply = undefined;
@@ -832,13 +864,136 @@ test("rtk shows what it saved everywhere and in this project", async ($, on) => 
 
 test("no rtk box without rtk or with output that is not its JSON", async ($, on) => {
 	const { rtk, shows } = await setup($, on);
-	expect(rtk.calls.length).toBe(2);
+	expect(rtk.calls.length).toBe(3);
 	expect(await shows(/^rtk$/)).toBe(false);
 	expect(await shows(/saved/)).toBe(false);
 
+	// its list alone makes no box either
+	rtk.text = RTK_TEXT;
 	rtk.reply = "rtk: no data yet";
 	await $.turn.complete(finish("t1", ""));
 	expect(await shows(/^rtk$/)).toBe(false);
+	expect(await shows(/^read /)).toBe(false);
+});
+
+test("rtk's list is read from its text: spaces, cut names, its own filters, any time, colors", () => {
+	const rows = [
+		{ name: "read", saved: "600.0K", pct: 91.4, count: 11031 },
+		{ name: "git show v1.0.0:s...", saved: "150.0K", pct: 100, count: 1 },
+		{ name: "grep", saved: "75.5K", pct: 30.1, count: 980 },
+		{ name: "go test ./...", saved: "9.0K", pct: 97.7, count: 3 },
+		{ name: "toml make build", saved: "812", pct: 12, count: 2 },
+	];
+	expect(rtkCommands(RTK_TEXT)).toEqual(rows);
+	const colored = RTK_TEXT.replace(
+		/rtk\S* [^\n]*?(?= {2})/g,
+		"\u001b[1;36m$&\u001b[0m",
+	)
+		.replace(/[\d.]+%/g, "\u001b[32m$&\u001b[0m")
+		.replace(/[█░]+/g, "\u001b[36m$&\u001b[0m");
+	expect(colored).not.toBe(RTK_TEXT);
+	expect(rtkCommands(colored)).toEqual(rows);
+	// a command that itself reads like the columns after it
+	expect(
+		rtkCommands(" 1.  rtk seq 1 20 5%    7    1.5M   50.0%    2ms  ██████████"),
+	).toEqual([{ name: "seq 1 20 5%", saved: "1.5M", pct: 50, count: 7 }]);
+	for (const none of [
+		"",
+		RTK_GAIN,
+		RTK_TEXT.slice(0, RTK_TEXT.indexOf("By Command")),
+		"error: unexpected argument '--text' found",
+	]) {
+		expect(rtkCommands(none)).toEqual([]);
+	}
+});
+
+test("a bar of rtk's list grows by eighths of a cell, one of any saving in sight", () => {
+	expect(["812", "9.0K", "135.8M", "2.5B"].map(tokensOf)).toEqual([
+		812, 9_000, 135_800_000, 2_500_000_000,
+	]);
+	for (const [share, drawn] of [
+		[1, "██████████"],
+		[0.5, "█████"],
+		[0.25, "██▌"],
+		[0.0125, "▏"],
+		[0.000001, "▏"],
+		[0, ""],
+		// nothing saved at all
+		[Number.NaN, ""],
+	] as const) {
+		expect([share, bar(share, 10)]).toEqual([share, drawn]);
+	}
+});
+
+test("rtk lists the commands it saved most on under its totals, three at a time", async ($, on) => {
+	const { rtk, shows } = await setup($, on, {
+		rtk: RTK_GAIN,
+		rtkText: RTK_TEXT,
+	});
+	const rows = [
+		"read                 ██████████ 600.0K  91.4% ×11031",
+		"git show v1.0.0:s... ██▌░░░░░░░ 150.0K 100.0%     ×1",
+		"grep                 █▎░░░░░░░░  75.5K  30.1%   ×980",
+		"go test ./...        ▏░░░░░░░░░   9.0K  97.7%     ×3",
+		"toml make build      ▏░░░░░░░░░    812  12.0%     ×2",
+	];
+	for (const surface of ["terminal", "desktop"] as const) {
+		const ui = await $.ui.mount({ plugin: "summary", surface, ...PANE });
+		const inView = async () =>
+			(await ui.findAll({ type: "Text", text: / [█▉▊▋▌▍▎▏░]{10} / })).map(
+				(row) => row.text,
+			);
+		const totals = async () =>
+			(await ui.findAll({ type: "Text", text: /^all .* {2}project .*$/ }))
+				.length;
+		expect(await ui.find({ text: /^rtk {2}1-3\/5$/ })).toBeDefined();
+		expect(await inView()).toEqual(rows.slice(0, 3));
+		for (const [key, from] of [
+			["down", 1],
+			["down", 2],
+			["down", 2],
+			["up", 1],
+			["up", 0],
+			["up", 0],
+		] as const) {
+			await ui.press({ key: `rtk-${key}` });
+			expect(await inView()).toEqual(rows.slice(from, from + 3));
+			expect(
+				await ui.find({
+					text: new RegExp(`^rtk {2}${from + 1}-${from + 3}/5$`),
+				}),
+			).toBeDefined();
+			// which stay as the list moves
+			expect(await totals()).toBe(1);
+		}
+		await ui.unmount();
+	}
+	// a render runs nothing
+	expect(rtk.calls.length).toBe(3);
+
+	// three fit, so there is nothing to scroll
+	rtk.text = RTK_TEXT.replace(/^ [45]\..*\n/gm, "");
+	await $.turn.complete(finish("t1", ""));
+	expect(await shows(/^rtk {2}1-3\/3$/)).toBe(true);
+	// a list it no longer gives leaves the totals as they were without one
+	for (const [turn, text] of [
+		["t2", undefined],
+		["t3", "RTK Token Savings (Global Scope)\n"],
+	] as const) {
+		rtk.text = RTK_TEXT;
+		await $.turn.complete(finish(`${turn}-before`, ""));
+		expect(await shows(/^read /)).toBe(true);
+		rtk.text = text;
+		await $.turn.complete(finish(turn, ""));
+		expect(await shows(/^rtk$/)).toBe(true);
+		expect(await shows(/^rtk {2}/)).toBe(false);
+		expect(await shows(/^read /)).toBe(false);
+		expect(
+			await shows(
+				/^all 849k saved 24\.9% ×12123 {2}project 33k saved 24\.0% ×429$/,
+			),
+		).toBe(true);
+	}
 });
 
 test("the header glows only while something runs", async ($, on) => {

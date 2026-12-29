@@ -1,5 +1,5 @@
 import type { ModelUsage } from "claude-code";
-import type { RtkGain } from "../types";
+import type { RtkCommand, RtkGain } from "../types";
 
 export const totalTokens = (u: ModelUsage) =>
 	u.input_tokens +
@@ -248,4 +248,48 @@ export const rtkGain = (stdout: string): RtkGain | undefined => {
 	} catch {
 		return undefined;
 	}
+};
+
+// A row of the "By Command" table: rank, command, count, saved, share, time and
+// a bar. A command holds spaces, so the columns after it are what is matched.
+const BY_COMMAND =
+	/^\s*\d+\.\s+(\S.*?)\s+(\d+)\s+(\d[\d.]*[KMBT]?)\s+(\d[\d.]*)%\s+\S+(?:\s+\S+)?\s*$/;
+
+// The commands `rtk gain --text` lists, which neither its JSON nor its CSV
+// holds; none when it is not that.
+export const rtkCommands = (stdout: string): RtkCommand[] =>
+	stdout
+		.replace(ESCAPE, "")
+		.split("\n")
+		.flatMap((row) => {
+			const [, name, count, saved, pct] = BY_COMMAND.exec(row) ?? [];
+			return name === undefined || saved === undefined
+				? []
+				: [
+						{
+							// rtk's own filters are listed as rtk:toml
+							name: name.replace(/^rtk[ :]/, "").replace(/\s+/g, " "),
+							saved,
+							pct: Number(pct),
+							count: Number(count),
+						},
+					];
+		});
+
+const UNITS: Record<string, number> = { K: 1e3, M: 1e6, B: 1e9, T: 1e12 };
+
+// 135.8M as the number it stands for
+export const tokensOf = (s: string) =>
+	Number.parseFloat(s) * (UNITS[s.at(-1) ?? ""] ?? 1);
+
+const EIGHTHS = "▏▎▍▌▋▊▉";
+
+// A bar over `share` (0..1) of `width` cells, its end drawn to an eighth of
+// one, so that small shares differ; one above 0 always shows.
+export const bar = (share: number, width: number) => {
+	const n =
+		share > 0
+			? Math.min(width * 8, Math.max(1, Math.round(share * width * 8)))
+			: 0;
+	return "█".repeat(Math.floor(n / 8)) + (EIGHTHS[(n % 8) - 1] ?? "");
 };

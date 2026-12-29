@@ -137,8 +137,24 @@ export type RtkGain = {
 	commands: number;
 };
 
+// a command rtk saved tokens on, in all its runs
+export type RtkCommand = {
+	// without the rtk before it, cut by rtk itself when long
+	name: string;
+	// as rtk writes it: 135.8M
+	saved: string;
+	pct: number;
+	count: number;
+};
+
 // rtk's savings over every project and in this one; null without rtk
-export type RtkState = { all: RtkGain; project: RtkGain } | null;
+export type RtkState = {
+	all: RtkGain;
+	project: RtkGain;
+	// over every project, the most saved first; absent while rtk lists none and
+	// from a value stored before the box had the list
+	commands?: RtkCommand[];
+} | null;
 
 declare module "claude-code" {
 	interface PluginState {
@@ -174,6 +190,7 @@ declare module "claude-code" {
 				recents?: number;
 				git?: number;
 				skills?: number;
+				rtk?: number;
 			};
 			mcp: McpServer[];
 			rtk: RtkState;

@@ -24,6 +24,7 @@ import {
 	outputEnd,
 	plain,
 	plainTree,
+	rtkCommands,
 	rtkGain,
 	short,
 	totalTokens,
@@ -285,14 +286,14 @@ const refreshRepo = async ($: EngineInterface, root: string, head: string) => {
 	}
 };
 
-const readRtk = async ($: EngineInterface, scope: string[], cwd?: string) => {
+const readRtk = async ($: EngineInterface, args: string[], cwd?: string) => {
 	const run = await $.process
-		.run(["rtk", "gain", ...scope, "-f", "json"], {
+		.run(["rtk", "gain", ...args], {
 			timeoutMs: 5_000,
 			...(cwd === undefined ? {} : { cwd }),
 		})
 		.catch(() => undefined);
-	return run?.exitCode === 0 ? rtkGain(run.stdout) : undefined;
+	return run?.exitCode === 0 ? run.stdout : "";
 };
 
 let rtkRun: Promise<unknown> = Promise.resolve();
@@ -302,12 +303,21 @@ let rtkRun: Promise<unknown> = Promise.resolve();
 const refreshRtk = ($: EngineInterface, root: string | undefined) => {
 	rtkRun = rtkRun
 		.then(async () => {
-			const [all, project] = await Promise.all([
-				readRtk($, []),
-				readRtk($, ["-p"], root),
+			const [all, project, list] = await Promise.all([
+				readRtk($, ["-f", "json"]).then(rtkGain),
+				readRtk($, ["-p", "-f", "json"], root).then(rtkGain),
+				// without --text it is a full-screen dashboard while rtk's proxy
+				// runs; an rtk that doesn't know the flag leaves no list
+				readRtk($, ["--text"]).then(rtkCommands),
 			]);
 			const next: RtkState =
-				all === undefined || project === undefined ? null : { all, project };
+				all === undefined || project === undefined
+					? null
+					: {
+							all,
+							project,
+							...(list.length === 0 ? {} : { commands: list }),
+						};
 			if (JSON.stringify(next) !== JSON.stringify(await read($, rtk))) {
 				await update($, rtk, () => next);
 			}
@@ -394,13 +404,14 @@ const scrollShown = async (
 		await update(
 			$,
 			scrollAt,
-			({ crons, mcp, agents, recents, git, skills }) => ({
+			({ crons, mcp, agents, recents, git, skills, rtk }) => ({
 				crons,
 				mcp,
 				...(agents === undefined ? {} : { agents }),
 				...(recents === undefined ? {} : { recents }),
 				...(git === undefined ? {} : { git }),
 				...(skills === undefined ? {} : { skills }),
+				...(rtk === undefined ? {} : { rtk }),
 				[box]: next,
 			}),
 		);
@@ -416,6 +427,7 @@ const scrollBox = async ($: EngineInterface, box: ScrollBox, by: number) => {
 		git: (await read($, repo)).commits.length,
 		skills: (await read($, skillRuns)).length,
 		mcp: (await read($, mcp)).length,
+		rtk: (await read($, rtk))?.commands?.length ?? 0,
 	};
 	const rows = box === "recents" ? RECENT_SHOWN : SHOWN;
 	return scrollShown($, box, counts[box], by, rows);

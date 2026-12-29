@@ -7,7 +7,7 @@ import type {
 	McpServer,
 	PullRequest,
 	RepoState,
-	RtkGain,
+	RtkCommand,
 	RtkState,
 	SessionCron,
 	SkillRun,
@@ -16,7 +16,16 @@ import type {
 } from "../types";
 import { agentsBox, cardColumns, cardRows, mainRow } from "./agents";
 import { hhmm, nextFire } from "./cron";
-import { ago, cells, elapsed, kilo, uptime, wrap } from "./format";
+import {
+	ago,
+	bar,
+	cells,
+	elapsed,
+	kilo,
+	tokensOf,
+	uptime,
+	wrap,
+} from "./format";
 import {
 	ARROWS,
 	arrows,
@@ -98,7 +107,7 @@ export type PaneValues = {
 };
 
 // the boxes of a list each, scrolled alike by their arrows and the wheel
-export type ScrollBox = "crons" | "recents" | "git" | "skills" | "mcp";
+export type ScrollBox = "crons" | "recents" | "git" | "skills" | "mcp" | "rtk";
 
 // A box's rows in the tree: their first one, from the tree's top or its end,
 // whichever the rows between are known to. The end leaves out the blank rows
@@ -121,6 +130,69 @@ const PAIR_MIN = 34;
 
 // the fewest cells a cut tool name still says something in
 const TOOL_MIN = 6;
+
+// the bars of rtk's commands: their cells, and the fewest a narrow pane leaves
+const BAR = 10;
+const BAR_MIN = 3;
+
+// the bigger the share saved, the louder the row
+const impactOf = (pct: number) =>
+	pct >= 50 ? C.green : pct >= 20 ? C.yellow : C.overlay;
+
+const percent = (g: { pct: number }) => `${g.pct.toFixed(1)}%`;
+
+// What rtk saved over every project and in this one, side by side in a row of
+// `room` cells: where both do not fit, the word saved leaves it first, then the
+// counts.
+const rtkTotals = (gain: NonNullable<RtkState>, room: number) => {
+	const by = (said: string, hasCount: boolean) =>
+		(["all", "project"] as const).map((scope) => ({
+			scope,
+			pct: gain[scope].pct,
+			saved: `${kilo(gain[scope].saved)}${said}`,
+			share: percent(gain[scope]),
+			count: hasCount ? `×${gain[scope].commands}` : "",
+		}));
+	const isIn = (totals: ReturnType<typeof by>) =>
+		cells(
+			totals
+				.map((t) =>
+					[t.scope, t.saved, t.share, t.count].filter(Boolean).join(" "),
+				)
+				.join("  "),
+		) <= room;
+	return [by(" saved", true), by("", true)].find(isIn) ?? by("", false);
+};
+
+// The cells each column of rtk's commands takes in rows of `room`, 0 for one
+// left out. The names matter most: the counts go first, then the shares, then
+// the bars get shorter, and only then are the names cut. By the whole list, so
+// no column moves as it scrolls.
+const rtkColumns = (commands: RtkCommand[], room: number) => {
+	const widest = (cell: (c: RtkCommand) => string) =>
+		Math.max(0, ...commands.map((c) => cells(cell(c))));
+	const name = widest((c) => c.name);
+	const saved = widest((c) => c.saved);
+	// what the names and the bars share, a gap after each
+	let rest = room - 1 - 1 - saved;
+	const inRest = (width: number) => {
+		if (rest - 1 - width < name + BAR) {
+			return 0;
+		}
+		rest -= 1 + width;
+		return width;
+	};
+	const pct = inRest(widest(percent));
+	const count = pct === 0 ? 0 : inRest(widest((c) => `×${c.count}`));
+	const bars = Math.min(BAR, Math.max(BAR_MIN, rest - name));
+	return {
+		name: Math.max(1, Math.min(name, rest - bars)),
+		bars,
+		saved,
+		pct,
+		count,
+	};
+};
 
 // the cells between the turns' bars and the names of their models
 const LEGEND_GAP = 2;
@@ -235,6 +307,12 @@ export const paneView = ({
 	const cronsFrom = clampScroll(scrolls.crons ?? 0, scheduled.length, SHOWN);
 	const cronsShown = scheduled.slice(cronsFrom, cronsFrom + SHOWN);
 	const mcpFrom = clampScroll(scrolls.mcp ?? 0, servers.length, SHOWN);
+	// a value stored before the box had the list has none
+	const rtkList = gain?.commands ?? [];
+	const rtkFrom = clampScroll(scrolls.rtk ?? 0, rtkList.length, SHOWN);
+	const rtkShown = rtkList.slice(rtkFrom, rtkFrom + SHOWN);
+	const rtkWidths = rtkColumns(rtkList, inner);
+	const rtkMost = Math.max(0, ...rtkList.map((c) => tokensOf(c.saved)));
 	const gitFrom = clampScroll(scrolls.git ?? 0, git.commits.length, SHOWN);
 	const commitsShown = git.commits.slice(gitFrom, gitFrom + SHOWN);
 	const canScrollGit = git.commits.length > SHOWN;
@@ -404,13 +482,15 @@ export const paneView = ({
 	// needs.
 	const mcpRows = Math.min(SHOWN, servers.length);
 	const skillsRows = Math.max(1, runsShown.length);
-	const belowMcp =
+	const belowRtk =
 		cardsFromEnd +
 		1 +
 		(titleRows("turn time", turnStats, inner) +
 			(spark.length === 0 ? 1 : SPARK_ROWS) +
-			1) +
-		(gain === null ? 0 : 1 + 2 + 1);
+			1);
+	const rtkFromEnd = belowRtk + 1 + rtkShown.length;
+	// above rtk's commands its title and the row of its totals
+	const belowMcp = gain === null ? belowRtk : rtkFromEnd + 1 + 1;
 	// skills and mcp share their rows where each has cells enough
 	const half = Math.floor((inner - PAIR_GAP) / 2);
 	const isPaired = servers.length > 0 && half >= PAIR_MIN;
@@ -453,6 +533,7 @@ export const paneView = ({
 				rows: mcpRows,
 				...(isPaired ? { columns: [split, width] as [number, number] } : {}),
 			},
+			{ box: "rtk", fromEnd: rtkFromEnd, rows: rtkShown.length },
 		],
 		historyTop +
 			// a line says so when there is no command at all
@@ -776,34 +857,64 @@ export const paneView = ({
 			)}
 			{gain !== null && (
 				<Box flexDirection="column" marginBottom={1} paddingX={1}>
-					{title("rtk", C.yellow)}
-					{(
-						[
-							["all", gain.all],
-							["project", gain.project],
-						] as const
-					).map(([scope, g]) => {
-						// the bigger the share saved, the louder the row
-						const impact =
-							g.pct >= 50 ? C.green : g.pct >= 20 ? C.yellow : C.overlay;
-						// both rows pad to the wider one, so the columns line up
-						const pad = (cell: (g: RtkGain) => string) =>
-							cell(g).padStart(
-								Math.max(cell(gain.all).length, cell(gain.project).length),
-							);
-						return (
-							<Text wrap="truncate-end">
-								<Text color={C.subtext}>{scope.padEnd(7)}</Text>{" "}
-								<Text color={impact}>
-									{`${pad((g) => kilo(g.saved))} saved`}
-								</Text>{" "}
-								<Text bold={g.pct >= 50} color={impact}>
-									{pad((g) => `${g.pct.toFixed(1)}%`)}
-								</Text>{" "}
-								<Text color={C.overlay}>{pad((g) => `×${g.commands}`)}</Text>
-							</Text>
-						);
+					{scrollTitle({
+						els,
+						title: "rtk",
+						color: C.yellow,
+						room: inner,
+						at: rtkFrom,
+						rows: SHOWN,
+						count: rtkList.length,
+						onScroll: (by) => onBoxScroll("rtk", by),
+						keyPrefix: "rtk",
 					})}
+					<Text wrap="truncate-end">
+						{rtkTotals(gain, inner).map((total, i) => (
+							<Text>
+								{i > 0 && "  "}
+								<Text color={C.subtext}>{total.scope}</Text>{" "}
+								<Text color={impactOf(total.pct)}>{total.saved}</Text>{" "}
+								<Text bold={total.pct >= 50} color={impactOf(total.pct)}>
+									{total.share}
+								</Text>
+								{total.count !== "" && (
+									<Text color={C.overlay}>{` ${total.count}`}</Text>
+								)}
+							</Text>
+						))}
+					</Text>
+					{rtkShown.length > 0 && (
+						<Box flexDirection="column" mono>
+							{rtkShown.map((c) => {
+								const { bars, saved, pct, count } = rtkWidths;
+								const impact = impactOf(c.pct);
+								const name = fit(c.name, rtkWidths.name);
+								const filled = bar(tokensOf(c.saved) / rtkMost, bars);
+								return (
+									<Text wrap="truncate-end">
+										<Text color={C.subtext}>
+											{name + " ".repeat(rtkWidths.name - cells(name))}
+										</Text>{" "}
+										<Text color={impact}>{filled}</Text>
+										<Text color={C.surface1}>
+											{"░".repeat(bars - cells(filled))}
+										</Text>{" "}
+										<Text color={impact}>{c.saved.padStart(saved)}</Text>
+										{pct > 0 && (
+											<Text bold={c.pct >= 50} color={impact}>
+												{` ${percent(c).padStart(pct)}`}
+											</Text>
+										)}
+										{count > 0 && (
+											<Text color={C.overlay}>
+												{` ${`×${c.count}`.padStart(count)}`}
+											</Text>
+										)}
+									</Text>
+								);
+							})}
+						</Box>
+					)}
 				</Box>
 			)}
 			<Box flexDirection="column" marginBottom={1} paddingX={1}>

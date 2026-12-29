@@ -5,6 +5,7 @@ import { agentsBox, cardRows } from "../hooks/agents";
 import { cells } from "../hooks/format";
 import { HISTORY_ROWS } from "../hooks/history";
 import { SPRITE_ROWS } from "../hooks/sprites";
+import { C } from "../hooks/theme";
 import type { AgentRow } from "../types";
 
 const SURFACES = ["terminal", "desktop"] as const;
@@ -645,7 +646,11 @@ test("the cards stand on the rain and the shortcuts under it, no row of them wid
 	}
 });
 
-test("every list scrolls by its arrows, and by the wheel just where its rows are drawn", async ($, on) => {
+// thousands of wheel ticks, which the 5 s a test has by default barely hold
+const LONG = { timeoutMs: 20_000 };
+
+// and by the wheel nowhere but where its rows are drawn
+test("every list scrolls by its arrows and the wheel", LONG, async ($, on) => {
 	const { drawn, held, moves, press, set, wheel } = setup($, on);
 	const five = [1, 2, 3, 4, 5];
 	set("agents", crew(8));
@@ -684,13 +689,28 @@ test("every list scrolls by its arrows, and by the wheel just where its rows are
 		git: "git",
 		skills: "skills",
 		mcp: "mcp",
+		rtk: "rtk",
 		agents: "agents",
 	} as const;
 	const at = () => held("scrollAt") as Record<string, number>;
 	const reset = () => set("scrollAt", { crons: 0, mcp: 0 });
 	for (const isFull of [true, false]) {
 		// what stands between the lists there or not, git's line short or long
-		set("rtk", isFull ? { all: gain, project: gain } : null);
+		set(
+			"rtk",
+			isFull
+				? {
+						all: gain,
+						project: gain,
+						commands: five.map((n) => ({
+							name: `command ${n}`,
+							saved: `${9 - n}.0K`,
+							pct: 50,
+							count: n,
+						})),
+					}
+				: null,
+		);
 		set(
 			"pr",
 			isFull
@@ -742,9 +762,10 @@ test("every list scrolls by its arrows, and by the wheel just where its rows are
 						if (name === undefined) {
 							continue;
 						}
-						// a pull request's rows, above the commits, do not scroll
-						const pull = name === "git" && isFull ? 3 : 0;
-						const first = row + rowsOf(kids(part)[0] ?? {}) + pull;
+						// a pull request's rows, above the commits, do not scroll, nor do
+						// rtk's totals
+						const still = name === "rtk" ? 1 : name === "git" && isFull ? 3 : 0;
+						const first = row + rowsOf(kids(part)[0] ?? {}) + still;
 						const end = row + rowsOf(part) - (isPair ? 0 : 1);
 						expected[name] = Array.from(
 							{ length: end - first },
@@ -763,7 +784,9 @@ test("every list scrolls by its arrows, and by the wheel just where its rows are
 					!isFull ? undefined : columns === 100 ? ["right"] : ["left", "right"],
 				);
 				expect(Object.keys(expected)).toEqual(
-					Object.values(boxes).filter((b) => isFull || b !== "mcp"),
+					Object.values(boxes).filter(
+						(b) => isFull || (b !== "mcp" && b !== "rtk"),
+					),
 				);
 				// a tree the pane's window cuts, and one with blank rows to fill it,
 				// which come under the last of the lists
@@ -821,6 +844,191 @@ test("every list scrolls by its arrows, and by the wheel just where its rows are
 			}
 		}
 	}
+});
+
+// the rtk box, and its rows under the title
+const rtkBox = (root: Drawn) =>
+	kids(root).find((box) => /^rtk( |─)/.test(text(box))) ?? {};
+const rtkRows = (root: Drawn) =>
+	all(rtkBox(root))
+		.filter((d) => d.type === "Text" && d.props?.wrap === "truncate-end")
+		.map(text);
+
+const TOTAL = { saved: 849_132, pct: 24.9, commands: 12_123 };
+const PROJECT = { saved: 32_793, pct: 24, commands: 429 };
+
+const SAVED = [
+	{ name: "read", saved: "600.0K", pct: 91.4, count: 11_031 },
+	{ name: "git show v1.0.0:s...", saved: "150.0K", pct: 100, count: 1 },
+	{ name: "검색 도구", saved: "75.5K", pct: 30.1, count: 980 },
+	{ name: "go test ./...", saved: "9.0K", pct: 12, count: 3 },
+];
+
+test("rtk's totals share one row at any width: the word saved gives way, then their counts", async ($, on) => {
+	const { drawn, set } = setup($, on);
+	const full = "all 849k saved 24.9% ×12123  project 33k saved 24.0% ×429";
+	const counted = "all 849k 24.9% ×12123  project 33k 24.0% ×429";
+	const bare = "all 849k 24.9%  project 33k 24.0%";
+	for (const commands of [undefined, SAVED]) {
+		set("rtk", {
+			all: TOTAL,
+			project: PROJECT,
+			...(commands === undefined ? {} : { commands }),
+		});
+		for (const surface of SURFACES) {
+			for (let columns = 30; columns <= 100; columns++) {
+				const root = await drawn(surface, columns);
+				const said = columns >= 59 ? full : columns >= 47 ? counted : bare;
+				// rtkRows takes only rows the surface cuts and never wraps
+				expect([columns, rtkRows(root)[0]]).toEqual([columns, said]);
+				// under 35 columns the surface cuts even the shortest
+				expect([columns, cells(said) <= columns - 2]).toEqual([
+					columns,
+					columns >= 35,
+				]);
+				expect(rowsOf(rtkBox(root))).toBe(
+					1 + 1 + (commands === undefined ? 0 : 3) + 1,
+				);
+			}
+		}
+	}
+	// each as loud as its own share
+	set("rtk", { all: { ...TOTAL, pct: 60 }, project: { ...PROJECT, pct: 9 } });
+	for (const surface of SURFACES) {
+		const box = rtkBox(await drawn(surface, 100));
+		const look = (said: string) => {
+			const props = all(box).find((d) => text(d) === said)?.props;
+			return [props?.color, props?.bold === true];
+		};
+		expect(["849k saved", "60.0%", "33k saved", "9.0%"].map(look)).toEqual([
+			[C.green, false],
+			[C.green, true],
+			[C.overlay, false],
+			[C.overlay, false],
+		]);
+	}
+});
+
+test("in a narrow pane rtk's counts give way, then its shares, then its bars, the names last", async ($, on) => {
+	const { drawn } = setup($, on, {
+		rtk: { all: TOTAL, project: TOTAL, commands: SAVED },
+	});
+	for (const surface of SURFACES) {
+		for (const [columns, rows] of [
+			[
+				54,
+				[
+					"read                 ██████████ 600.0K  91.4% ×11031",
+					"git show v1.0.0:s... ██▌░░░░░░░ 150.0K 100.0%     ×1",
+					"검색 도구            █▎░░░░░░░░  75.5K  30.1%   ×980",
+				],
+			],
+			[
+				53,
+				[
+					"read                 ██████████ 600.0K  91.4%",
+					"git show v1.0.0:s... ██▌░░░░░░░ 150.0K 100.0%",
+					"검색 도구            █▎░░░░░░░░  75.5K  30.1%",
+				],
+			],
+			[
+				46,
+				[
+					"read                 ██████████ 600.0K",
+					"git show v1.0.0:s... ██▌░░░░░░░ 150.0K",
+					"검색 도구            █▎░░░░░░░░  75.5K",
+				],
+			],
+			[
+				36,
+				[
+					"read                 ██████ 600.0K",
+					"git show v1.0.0:s... █▌░░░░ 150.0K",
+					"검색 도구            ▊░░░░░  75.5K",
+				],
+			],
+			[
+				30,
+				[
+					"read              ███ 600.0K",
+					"git show v1.0.0:… ▊░░ 150.0K",
+					"검색 도구         ▍░░  75.5K",
+				],
+			],
+		] as const) {
+			const root = await drawn(surface, columns);
+			expect([columns, rtkRows(root).slice(1)]).toEqual([columns, [...rows]]);
+		}
+		// one row each at any width, every column where the row above has it
+		for (let columns = 30; columns <= 120; columns++) {
+			const root = await drawn(surface, columns);
+			const rows = rtkRows(root).slice(1);
+			expect(rows).toHaveLength(3);
+			expect(new Set(rows.map(cells)).size).toBe(1);
+			expect(cells(rows[0] ?? "")).toBeLessThanOrEqual(columns - 2);
+			const bars = rows.map((r) => {
+				const [before = "", drawnBar = ""] = r.split(/([█▉▊▋▌▍▎▏░]+)/);
+				return `${cells(before)}+${cells(drawnBar)}`;
+			});
+			expect(new Set(bars).size).toBe(1);
+		}
+	}
+});
+
+test("rtk's rows are as loud as the share they saved, the empty end of a bar the faintest", async ($, on) => {
+	const { drawn, set } = setup($, on, {
+		rtk: { all: TOTAL, project: TOTAL, commands: SAVED },
+	});
+	set("scrollAt", { crons: 0, mcp: 0, rtk: 1 });
+	for (const surface of SURFACES) {
+		const box = rtkBox(await drawn(surface, 100));
+		const colorOf = (said: string) =>
+			all(box).find((d) => d.type === "Text" && text(d).trim() === said)?.props
+				?.color;
+		expect(["100.0%", "30.1%", "12.0%"].map(colorOf)).toEqual([
+			C.green,
+			C.yellow,
+			C.overlay,
+		]);
+		expect(["██▌", "█▎", "▏"].map(colorOf)).toEqual([
+			C.green,
+			C.yellow,
+			C.overlay,
+		]);
+		expect(colorOf("░".repeat(9))).toBe(C.surface1);
+	}
+});
+
+test("an rtk value stored before the list draws the totals alone, the lists above it still under the wheel", async ($, on) => {
+	const { drawn, held, wheel } = setup($, on, {
+		rtk: { all: TOTAL, project: PROJECT },
+		// as is a place in it past what there is
+		scrollAt: { crons: 0, mcp: 0, rtk: 4 },
+		runs: [1, 2, 3, 4].map((n) => ({
+			skills: [`skill${n}`],
+			model: "opus-5-6",
+			startedAt: 0,
+			endedAt: 1_000,
+			result: "done",
+		})),
+	});
+	for (const surface of SURFACES) {
+		const root = await drawn(surface, WIDE);
+		const box = rtkBox(root);
+		expect(text(kids(box)[0] ?? {})).toMatch(/^rtk─+$/);
+		expect(rtkRows(root)).toEqual([
+			"all 849k saved 24.9% ×12123  project 33k saved 24.0% ×429",
+		]);
+		expect(rowsOf(box)).toBe(3);
+	}
+	const root = await drawn("terminal", WIDE);
+	const at = kids(root).findIndex((box) => text(box).startsWith("skills"));
+	const above = kids(root)
+		.slice(0, at)
+		.reduce((sum, box) => sum + rowsOf(box), 0);
+	const contentRows = kids(root).reduce((sum, box) => sum + rowsOf(box), 0);
+	await wheel(above + 1, 1, { offset: 0, contentRows, bodyRows: contentRows });
+	expect(held("scrollAt")).toEqual({ crons: 0, mcp: 0, rtk: 4, skills: 1 });
 });
 
 test("side by side, the names of skills and servers are the last to be cut", async ($, on) => {
