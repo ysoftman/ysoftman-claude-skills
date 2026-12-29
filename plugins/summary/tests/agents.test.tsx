@@ -6,9 +6,11 @@ import {
 	CRITTERS,
 	critterOf,
 	FRAME_MS,
+	isMoving,
 	LOOKS,
 	lookFor,
 	lookOf,
+	MAIN_LOOK,
 	type Mood,
 	moodOf,
 	SPRITE_COLUMNS,
@@ -17,6 +19,7 @@ import {
 	spriteRows,
 	verbOf,
 } from "../hooks/sprites";
+import { C } from "../hooks/theme";
 import type { AgentRow } from "../types";
 
 const MOODS: Mood[] = [
@@ -195,7 +198,8 @@ test("an agent's status and tool pick its mood", () => {
 });
 
 test("every sprite fills its cells in every mood and frame", () => {
-	for (const [look, { body, legs }] of CRITTERS.entries()) {
+	for (const look of [...CRITTERS.keys(), MAIN_LOOK]) {
+		const { body, legs } = critterOf(look);
 		expect([...body, ...legs].map((r) => r.length)).toEqual(Array(8).fill(8));
 		for (const mood of MOODS) {
 			for (let f = 0; f < 16; f++) {
@@ -210,17 +214,19 @@ test("every sprite fills its cells in every mood and frame", () => {
 });
 
 test("an agent at work moves, one at rest holds its verb still", () => {
-	const frames = (mood: Mood) =>
+	const frames = (look: number, mood: Mood) =>
 		new Set(
 			[0, 1, 2, 3].map((f) =>
 				JSON.stringify([
-					spriteRows(0, mood, f * FRAME_MS),
-					verbOf(mood, 0, f * FRAME_MS),
+					spriteRows(look, mood, f * FRAME_MS),
+					verbOf(mood, look, f * FRAME_MS),
 				]),
 			),
 		).size;
-	expect(frames("run")).toBeGreaterThan(1);
-	expect(frames("done")).toBe(1);
+	for (const look of [0, MAIN_LOOK]) {
+		expect(frames(look, "run")).toBeGreaterThan(1);
+		expect(frames(look, "done")).toBe(1);
+	}
 	expect(verbOf("done", 3, 12_345)).toBe("done!");
 });
 
@@ -420,19 +426,218 @@ test("the card of an agent that ended goes after ten seconds, a failed or idle o
 	expect(await names()).toEqual(["failed"]);
 });
 
-test("no subagent gets the main agent's cat while other critters are free", async ($, on) => {
+test("the first ten subagents get every critter once, the cat too, in its own color", async ($, on) => {
 	const { rows, spawn } = setup($, on);
-	for (let i = 0; i < CRITTERS.length - 1; i++) {
+	for (let i = 0; i < CRITTERS.length; i++) {
 		await spawn(`n${i}`);
 	}
 	expect(
 		rows()
-			.map((a) => critterOf(lookOf(a)).name)
+			.map((a) => {
+				const { name, color } = critterOf(lookOf(a));
+				return `${name} ${color}`;
+			})
 			.sort(),
-	).toEqual(
-		CRITTERS.slice(1)
-			.map((c) => c.name)
-			.sort(),
+	).toEqual(CRITTERS.map((c) => `${c.name} ${c.color}`).sort());
+	expect(CRITTERS.map((c) => c.name)).toContain("cat");
+});
+
+test("the main agent is a lion no subagent ever gets", () => {
+	expect(MAIN).toEqual({ id: "main", look: MAIN_LOOK });
+	expect(critterOf(MAIN_LOOK).name).toBe("lion");
+	expect(CRITTERS.map((c) => c.name)).not.toContain("lion");
+	// once every look is taken too
+	const list = crowd(LOOKS + 5);
+	expect(list.map(lookOf)).not.toContain(MAIN_LOOK);
+	for (const count of [0, 1, CRITTERS.length, LOOKS - 1, LOOKS, list.length]) {
+		const others = list.slice(0, count);
+		for (let i = 0; i < 40; i++) {
+			const look = lookFor(`late-${i}`, others);
+			expect(look).not.toBe(MAIN_LOOK);
+			// its row among theirs changes nobody's look
+			expect(lookFor(`late-${i}`, [MAIN, ...others])).toBe(look);
+			expect(lookFor(`late-${i}`, [...others, MAIN])).toBe(look);
+		}
+	}
+});
+
+test("the lion's gold is no other critter's color", () => {
+	const gold = critterOf(MAIN_LOOK).color.toLowerCase();
+	const others = [
+		...CRITTERS.flatMap((c) => [c.color, ...c.coats]),
+		...Array.from({ length: LOOKS }, (_, look) => critterOf(look).color),
+	];
+	expect(others.map((color) => color.toLowerCase())).not.toContain(gold);
+});
+
+// two breaths of the halo, frame by frame
+const TIMES = Array.from({ length: 16 }, (_, f) => f * FRAME_MS);
+
+// how many pixels a pixel is from the nearest corner, across and down
+const fromCorner = (r: number, c: number) =>
+	Math.min(r, SPRITE_ROWS * 2 - 1 - r) + Math.min(c, SPRITE_COLUMNS - 1 - c);
+
+// The columns right of the lion at t, where only its prop hides the halo: each
+// pixel's color, and the prop's. A critter whose steps fall with the lion's
+// holds the same prop, with no halo behind it.
+const besideLion = (mood: Mood, t: number) => {
+	const plain = spritePixels(MAIN_LOOK % 4, mood, t);
+	return spritePixels(MAIN_LOOK, mood, t).flatMap((line, r) =>
+		[8, 9, 10].map((c) => ({ r, c, color: line[c], prop: plain[r]?.[c] })),
 	);
-	expect(critterOf(MAIN.look).name).toBe("cat");
+};
+
+test("a halo fills the pane around the lion and behind its prop, but for its round corners", () => {
+	const gold = critterOf(MAIN_LOOK).color;
+	for (const mood of MOODS) {
+		for (const t of TIMES) {
+			const grid = spritePixels(MAIN_LOOK, mood, t);
+			// a pixel beside a corner may be left out with it, none further in
+			const bare = grid.flatMap((line, r) =>
+				line.flatMap((color, c) =>
+					color === undefined && fromCorner(r, c) > 1 ? [[r, c]] : [],
+				),
+			);
+			expect([mood, t, bare]).toEqual([mood, t, []]);
+			// the corners always are, but where the prop lies on one
+			expect([mood, t, grid[0]?.[0], grid.at(-1)?.[0]]).toEqual([
+				mood,
+				t,
+				undefined,
+				undefined,
+			]);
+			for (const { r, c, color, prop } of besideLion(mood, t)) {
+				if (prop !== undefined || fromCorner(r, c) === 0) {
+					expect([mood, t, r, c, color]).toEqual([mood, t, r, c, prop]);
+				}
+				// the lion would be lost in its own color
+				expect(prop === undefined && color === gold).toBe(false);
+			}
+		}
+	}
+	// at work and at rest, a step whose prop leaves all four in view
+	for (const mood of ["mcp", "idle"] as const) {
+		const open = TIMES.map((t) => spritePixels(MAIN_LOOK, mood, t)).some(
+			(grid) =>
+				[grid[0], grid.at(-1)].every(
+					(line) => line?.[0] === undefined && line?.at(-1) === undefined,
+				),
+		);
+		expect([mood, open]).toEqual([mood, true]);
+	}
+});
+
+test("the halo breathes while the main agent works and holds still at rest", () => {
+	const light = (color: string) =>
+		[1, 3, 5].reduce(
+			(sum, i) => sum + Number.parseInt(color.slice(i, i + 2), 16),
+			0,
+		);
+	for (const mood of MOODS) {
+		const lights = new Map<string, Set<number>>();
+		for (const t of TIMES) {
+			for (const { r, c, color, prop } of besideLion(mood, t)) {
+				if (prop === undefined && color !== undefined) {
+					const key = `${r},${c}`;
+					lights.set(key, (lights.get(key) ?? new Set()).add(light(color)));
+				}
+			}
+		}
+		const most = Math.max(...[...lights.values()].map((seen) => seen.size));
+		if (isMoving(mood)) {
+			expect([mood, most > 1]).toEqual([mood, true]);
+		} else {
+			expect([mood, most]).toEqual([mood, 1]);
+		}
+	}
+	// with a prop that stands still too, so does the whole sprite
+	for (const mood of ["failed", "killed"] as const) {
+		const grids = TIMES.map((t) =>
+			JSON.stringify(spritePixels(MAIN_LOOK, mood, t)),
+		);
+		expect(new Set(grids).size).toBe(1);
+	}
+});
+
+test("no other critter has a halo", () => {
+	// painted or not, left of the prop
+	const shape = (row: ArrayLike<string | undefined>) =>
+		Array.from({ length: SPRITE_COLUMNS - 4 }, (_, c) =>
+			row[c] === undefined || row[c] === "." ? "." : "#",
+		).join("");
+	for (let look = 0; look < LOOKS; look++) {
+		const { body, legs } = critterOf(look);
+		const blank = "........";
+		// standing, and a pixel up in a hop
+		const poses = [
+			[blank, ...body, legs[0]],
+			[...body, legs[1], blank],
+		].map((rows) => rows.map(shape).join("\n"));
+		const others = MOODS.flatMap((mood) =>
+			TIMES.map((t) => spritePixels(look, mood, t).map(shape).join("\n")),
+		).filter((drawn) => !poses.includes(drawn));
+		expect([look, others]).toEqual([look, []]);
+		// nor right of it, under the cross of one that failed
+		expect(
+			spritePixels(look, "failed", 0)
+				.slice(3)
+				.flatMap((line) => line.slice(8))
+				.filter((color) => color !== undefined),
+		).toEqual([]);
+	}
+});
+
+test("the main agent's name is bold gold at work and at rest, a subagent's only at work in its own color", async ($, on) => {
+	const { clock, live, pane, spawn, start } = setup($, on);
+	const gold = critterOf(MAIN_LOOK).color;
+	await start();
+	await spawn("one");
+	// the hint line tells the mod whether a main turn runs
+	const turn = async (isWorking: boolean) => {
+		const ui = await $.ui.mount({
+			plugin: "summary",
+			surface: "terminal",
+			component: "PromptHint",
+			requestId: "prompt-hint",
+			props: { isDraft: false, isWorking, hint: "? for shortcuts" },
+		});
+		await ui.unmount();
+		await clock.advance(1_000);
+	};
+	const shows = async (
+		counts: string,
+		names: Record<string, { bold: boolean; color: string }>,
+	) => {
+		for (const surface of ["terminal", "desktop"] as const) {
+			const ui = await pane(surface, 100);
+			expect(
+				await ui.find({
+					type: "Text",
+					text: new RegExp(`^agents +${counts}$`),
+				}),
+			).toBeDefined();
+			for (const [name, look] of Object.entries(names)) {
+				const drawn = await ui.find({
+					type: "Text",
+					text: new RegExp(`^${name}$`),
+				});
+				expect([surface, name, drawn?.props]).toEqual([
+					surface,
+					name,
+					expect.objectContaining(look),
+				]);
+			}
+			await ui.unmount();
+		}
+	};
+	const main = { bold: true, color: gold };
+	const { color } = critterOf(lookFor("a1", []));
+
+	await shows("1 running · 1 idle", { main, one: { bold: true, color } });
+	await turn(true);
+	await shows("2 running", { main, one: { bold: true, color } });
+
+	live.a1 = "idle";
+	await turn(false);
+	await shows("2 idle", { main, one: { bold: false, color: C.subtext } });
 });

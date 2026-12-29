@@ -1,5 +1,5 @@
 import type { AgentRow } from "../types";
-import { C } from "./theme";
+import { C, PANE_BG, rgb } from "./theme";
 
 // A sprite is drawn in half blocks, two pixels a cell, so a pixel is about
 // square: SPRITE_COLUMNS cells wide and SPRITE_ROWS cells high.
@@ -16,6 +16,8 @@ const VERB_MS = 5000;
 
 const ROSE = "#f5e0dc";
 const BROWN = "#b08968";
+// the main agent's alone: deeper than the chick's yellow, less red than the fox
+const GOLD = "#e5a50a";
 
 // what a pixel's letter paints, for every critter and prop; "b" is the
 // critter's own color and "." shows the pane
@@ -33,6 +35,9 @@ const INK: Record<string, string> = {
 	r: C.red,
 	u: C.blue,
 	t: C.green,
+	// the lion's mane and crown
+	m: "#9a4f16",
+	k: "#fff1a8",
 };
 
 type Critter = {
@@ -195,6 +200,24 @@ export const CRITTERS: Critter[] = [
 // coat 0 its own color. So the first looks are the critters as listed.
 const COATS = 1 + Math.min(...CRITTERS.map((c) => c.coats.length));
 export const LOOKS = CRITTERS.length * COATS;
+
+// the main agent's look, past those lookFor hands out
+export const MAIN_LOOK = LOOKS;
+
+const LION: Critter = {
+	name: "lion",
+	color: GOLD,
+	coats: [],
+	body: [
+		".k.kk.k.",
+		"bkkrrkkb",
+		"mmbbbbmm",
+		"mbebbebm",
+		"mmbddbmm",
+		".mmllmm.",
+	],
+	legs: [".bb..bb.", "..b..b.."],
+};
 
 type Prop = {
 	// the sprite's row its first row lies on
@@ -396,7 +419,8 @@ type Look = Pick<AgentRow, "id" | "look">;
 // agents of the list have, in the first color none of those wears.
 export const lookFor = (id: string, list: Look[]) => {
 	const from = idHash(id) % CRITTERS.length;
-	const taken = list.map(lookOf);
+	// the main agent's lion is no critter of theirs, though it counts as one
+	const taken = list.map(lookOf).filter((look) => look !== MAIN_LOOK);
 	const sharing = (critter: number) =>
 		taken.filter((look) => look % CRITTERS.length === critter).length;
 	const critter = CRITTERS.map((_, i) => (from + i) % CRITTERS.length).reduce(
@@ -414,9 +438,39 @@ export const lookFor = (id: string, list: Look[]) => {
 export const lookOf = (a: Look) => a.look ?? idHash(a.id) % CRITTERS.length;
 
 export const critterOf = (look: number) => {
+	if (look === MAIN_LOOK) {
+		return LION;
+	}
 	const critter = at(CRITTERS, look);
 	const coat = Math.floor(look / CRITTERS.length) % COATS;
 	return { ...critter, color: critter.coats[coat - 1] ?? critter.color };
+};
+
+// steps in a breath of the halo
+const BREATH = 2000 / FRAME_MS;
+
+// how strong the halo is: it breathes at work and stays at its dimmest at rest,
+// when the pane is drawn too seldom for a breath
+const glowAt = (mood: Mood, t: number) => {
+	const breath = (Math.floor(t / FRAME_MS) / BREATH) * 2 * Math.PI;
+	return isMoving(mood) ? 0.95 - 0.4 * Math.cos(breath) : 0.55;
+};
+
+// The halo's color at a pixel, gold fading into the pane's fill away from the
+// lion, or undefined past its rim, which leaves the corners out.
+const haloAt = (x: number, y: number, glow: number) => {
+	const far = Math.hypot((x - 4.25) / 6.4, (y - 3.5) / 4.6);
+	if (far >= 1) {
+		return undefined;
+	}
+	const part = (1 - far) * glow;
+	const [from, to] = [rgb(PANE_BG), rgb(GOLD)];
+	const mixed = [16, 8, 0].reduce((sum, bits) => {
+		const a = (from >> bits) & 255;
+		const b = (to >> bits) & 255;
+		return sum | (Math.round(a + (b - a) * part) << bits);
+	}, 0);
+	return `#${mixed.toString(16).padStart(6, "0")}`;
 };
 
 // The sprite's pixels at t, each a color or undefined for the pane's own.
@@ -447,7 +501,13 @@ export const spritePixels = (look: number, mood: Mood, t: number) => {
 	// at rest the pane is drawn once a second at most
 	const frame = isMove ? step : Math.floor(t / 1000) + look;
 	paint(at(prop.frames, frame), SPRITE_COLUMNS - 4, prop.top);
-	return grid;
+	if (look !== MAIN_LOOK) {
+		return grid;
+	}
+	const glow = glowAt(mood, t);
+	return grid.map((line, y) =>
+		line.map((color, x) => color ?? haloAt(x, y, glow)),
+	);
 };
 
 export type SpriteRun = { text: string; color?: string; back?: string };

@@ -13,7 +13,6 @@ import type {
 	TurnMark,
 	WorkItem,
 } from "../types";
-import { MAIN } from "./agents";
 import {
 	clip,
 	cut,
@@ -733,7 +732,7 @@ const discover = async ($: EngineInterface, id: string, model: string) => {
 	await update($, agents, (list) =>
 		list.some((a) => a.id === id)
 			? list
-			: [...list, { ...row, look: lookFor(id, [MAIN, ...list]) }],
+			: [...list, { ...row, look: lookFor(id, list) }],
 	);
 	await update($, now, () => row.startedAt);
 };
@@ -1136,10 +1135,7 @@ export const register: Register = (on) => {
 			const rest = list.filter((a) => a.id !== row.id);
 			// one resumed keeps its look, whoever has left since it got it
 			const was = list.find((a) => a.id === row.id);
-			return [
-				...rest,
-				{ ...row, look: was?.look ?? lookFor(row.id, [MAIN, ...rest]) },
-			];
+			return [...rest, { ...row, look: was?.look ?? lookFor(row.id, rest) }];
 		});
 		await update($, now, () => row.startedAt);
 

@@ -13,6 +13,7 @@ import {
 	critterOf,
 	isMoving,
 	lookOf,
+	MAIN_LOOK,
 	moodOf,
 	SPRITE_COLUMNS,
 	SPRITE_ROWS,
@@ -35,9 +36,9 @@ export const cardColumns = (inner: number) =>
 		? 2
 		: 1;
 
-// The main agent, which no list of agents holds: always there, always the cat,
-// which the others get only once they are out of critters.
-export const MAIN = { id: "main", look: 0 };
+// The main agent, which no list of agents holds: always there, always the lion,
+// which no other gets.
+export const MAIN = { id: "main", look: MAIN_LOOK };
 
 export type MainValues = {
 	// when the turn in progress began, 0 between turns
@@ -153,6 +154,8 @@ export const agentsBox = ({
 		const look = lookOf(a);
 		const mood = moodOf(a);
 		const isWorking = isMoving(mood);
+		// the main agent's name stands out at rest too
+		const isLit = isWorking || look === MAIN_LOOK;
 		const { color } = critterOf(look);
 		const verb = verbOf(mood, look, t);
 		const tool =
@@ -189,8 +192,8 @@ export const agentsBox = ({
 					draws wider than cells counts, as ✅ */}
 					<Text
 						wrap="truncate-end"
-						bold={isWorking}
-						color={isWorking ? color : C.subtext}
+						bold={isLit}
+						color={isLit ? color : C.subtext}
 					>
 						{fit(a.label, room)}
 					</Text>
