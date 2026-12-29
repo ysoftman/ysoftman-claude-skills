@@ -46,6 +46,10 @@ grep                 █▎░░░░░░░░  75.5K  30.1%   ×980
 
 ## agents 카드
 
+![agents 카드: 일하는 동물은 뛰면서 소품을 들고, 쉬는 동물은 눈을 감는다](images/agents.gif)
+
+터미널에서는 반 칸 블록 글자로 그린다.
+
 ```text
 agents  1 running · 1 done ──────────────────────────────
 ▄      ▄    reviewer          ▄▄  ▄▄ ▄█▄ explorer

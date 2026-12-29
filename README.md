@@ -16,6 +16,10 @@ ysoftman 의 Claude Code 개인 skills, agents, mods.
 
 ![summary 패널: mocha, tokyo, rosepine 테마](plugins/summary/images/themes-1.png)
 
+agents 카드 예시
+
+![summary agents 카드](plugins/summary/images/agents.gif)
+
 ### `skills/` — skills CLI 로 설치하는 skills
 
 | skill                      | 내용                                             |
