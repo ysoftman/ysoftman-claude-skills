@@ -277,6 +277,20 @@ test("an agent gets a critter no other has before one in another color", () => {
 	);
 });
 
+test("no two critters stand alike: their outlines differ in five pixels or more", () => {
+	// in another color the outline is all that tells two apart
+	const outline = ({ body, legs }: (typeof CRITTERS)[number]) =>
+		[...body, legs[0]].join("").replace(/[^.]/g, "#");
+	const alike = CRITTERS.flatMap((a, i) =>
+		CRITTERS.slice(i + 1).flatMap((b) => {
+			const [mine, theirs] = [outline(a), outline(b)];
+			const apart = [...mine].filter((ch, k) => ch !== theirs[k]).length;
+			return apart < 5 ? [`${a.name} ${b.name} ${apart}`] : [];
+		}),
+	);
+	expect(alike).toEqual([]);
+});
+
 test("no color hides what else a critter is drawn with", () => {
 	// the cells painted like the body, left of what it holds
 	const bodyCells = (look: number) =>
