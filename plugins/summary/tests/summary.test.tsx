@@ -901,7 +901,7 @@ test("scheduled lists the crons the last stop reported, only while there are som
 			},
 		],
 	});
-	expect(await shows(/^scheduled {2}1$/)).toBe(true);
+	expect(await shows(/^scheduled {2}1-1\/1$/)).toBe(true);
 	expect(await shows(/^↻ \d\d:\d0 in \d+m +\/loop check deploy$/)).toBe(true);
 	// the shell draws in commands, the subagent nowhere
 	expect(await shows(new RegExp(`^${SPIN} watch tests {2}bg 0s$`))).toBe(true);
@@ -1307,8 +1307,9 @@ test("turn time draws the latest turns that fit the pane", async ($, on) => {
 	}
 });
 
-test("skills shows the latest three runs", async ($, on) => {
+test("skills shows the latest three runs, its title their place among all", async ($, on) => {
 	const { shows } = await setup($, on);
+	expect(await shows(/^skills$/)).toBe(true);
 	for (const i of [1, 2, 3, 4, 5]) {
 		await $.prompt.submit({
 			text: "/jira list",
@@ -1323,6 +1324,10 @@ test("skills shows the latest three runs", async ($, on) => {
 		})) {
 		}
 		await $.turn.complete(finish(`t${i}`, ""));
+		// given with nothing to scroll too
+		expect(
+			await shows(new RegExp(`^skills {2}1-${Math.min(i, 3)}/${i}$`)),
+		).toBe(true);
 	}
 	const ui = await $.ui.mount({
 		plugin: "summary",

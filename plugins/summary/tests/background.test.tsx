@@ -386,7 +386,7 @@ test("background work that runs draws in the commands box, above the list: what 
 		);
 		expect(rule?.props?.color).toBe(C.teal);
 		expect(
-			await ui.find({ type: "Text", text: /^commands {2}2$/ }),
+			await ui.find({ type: "Text", text: /^commands {2}1-2\/2$/ }),
 		).toBeDefined();
 		expect(order).toEqual(["bg", "bg", "bg", "row", "row"]);
 		expect(tasks).toEqual([

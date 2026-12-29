@@ -233,9 +233,7 @@ export const scrollTitle = ({
 	notes = [],
 }: ScrollTitleValues) => {
 	const canScroll = count > rows;
-	const place = canScroll
-		? `${at + 1}-${at + Math.min(rows, count - at)}/${count}`
-		: `${count}`;
+	const place = `${at + 1}-${at + Math.min(rows, count - at)}/${count}`;
 	return sectionTitle({
 		els,
 		title,

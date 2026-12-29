@@ -287,7 +287,9 @@ test("a list with nothing to scroll leaves the wheel to the pane and draws no �
 		expect(await ui.find({ key: "history-up" })).toBeUndefined();
 		expect(await ui.find({ key: "history-down" })).toBeUndefined();
 		expect(
-			await ui.find({ text: new RegExp(`^commands {2}${HISTORY_ROWS}$`) }),
+			await ui.find({
+				text: new RegExp(`^commands {2}1-${HISTORY_ROWS}/${HISTORY_ROWS}$`),
+			}),
 		).toBeDefined();
 		await ui.unmount();
 	}
@@ -428,13 +430,13 @@ test("the box shows five commands, its place in the list and ▲/▼", async ($,
 	view.commands = runs.slice(0, HISTORY_ROWS);
 	view.offset = 0;
 	const full = await mount("terminal");
-	expect(await full.find({ text: /^commands {2}5$/ })).toBeDefined();
+	expect(await full.find({ text: /^commands {2}1-5\/5$/ })).toBeDefined();
 	expect(await full.findAll({ type: "Button" })).toHaveLength(0);
 	await full.unmount();
 
 	view.commands = runs.slice(0, 2);
 	const ui = await mount("terminal");
-	expect(await ui.find({ text: /^commands {2}2$/ })).toBeDefined();
+	expect(await ui.find({ text: /^commands {2}1-2\/2$/ })).toBeDefined();
 	expect(await ui.findAll({ type: "Button" })).toHaveLength(0);
 	expect(await ui.find({ text: /^⠋ sleep 9 {2}3s$/ })).toBeDefined();
 	await ui.unmount();
