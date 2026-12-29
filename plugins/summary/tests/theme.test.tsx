@@ -348,7 +348,9 @@ test("/summary theme lists the themes and marks the one worn", async ($, on) => 
 		const [title = "", ...lines] = ((await run("theme")).text ?? "").split(
 			"\n",
 		);
-		expect(title).toContain("/summary theme <name>");
+		// it names a theme to try, and no placeholder in angle brackets
+		expect(title).toMatch(/Wear another: \/summary theme [a-z]+$/);
+		expect(title).not.toMatch(/[<>]/);
 		return lines;
 	};
 	try {
@@ -369,10 +371,17 @@ test("/summary theme lists the themes and marks the one worn", async ($, on) => 
 			"everforest",
 			"matrix",
 		]);
+		// the theme it names to try is the one after the worn
+		expect((await run("theme")).text).toContain("/summary theme tokyo\n");
 		await run("theme nord");
 		expect((await listed()).filter((line) => line.startsWith("●"))).toEqual([
 			"● nord        Nord",
 		]);
+		expect((await run("theme")).text).toContain("/summary theme kanagawa\n");
+		// "list" asks for the list too: it is no name that is not a theme
+		expect((await run("theme list")).text).toBe((await run("theme")).text);
+		await run("theme matrix");
+		expect((await run("theme")).text).toContain("/summary theme mocha\n");
 	} finally {
 		await restore();
 	}

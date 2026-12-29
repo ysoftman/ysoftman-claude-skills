@@ -876,21 +876,26 @@ const openPane = ($: EngineInterface) =>
 		backgroundColor: C.bg,
 	});
 
-// the themes a line each, the one worn marked
-const themeList = (worn: ThemeName) =>
-	[
-		`Themes of the summary pane · /${PANE} theme <name> wears one:`,
+// The themes a line each, the one worn marked. Its first line names a theme
+// to try, the one after the worn: a placeholder in angle brackets can be
+// drawn as a tag, or as its escape.
+const themeList = (worn: ThemeName) => {
+	const names = Object.keys(THEMES);
+	const other = names[(names.indexOf(worn) + 1) % names.length];
+	return [
+		`Themes of the summary pane, ● the one worn. Wear another: /${PANE} theme ${other}`,
 		...Object.entries(THEMES).map(
 			([name, { title }]) =>
 				`${name === worn ? "●" : " "} ${name.padEnd(11)} ${title}`,
 		),
 	].join("\n");
+};
 
-// `/summary theme`: the list. With a name, the pane wears that theme from now
-// on, in this session and those to come.
+// `/summary theme`, or `/summary theme list`: the list. With a name, the pane
+// wears that theme from now on, in this session and those to come.
 const pickTheme = async ($: EngineInterface, name: string) => {
 	const worn = themeOf(await read($, theme));
-	if (name === "") {
+	if (name === "" || name === "list") {
 		return themeList(worn);
 	}
 	if (!isTheme(name)) {
