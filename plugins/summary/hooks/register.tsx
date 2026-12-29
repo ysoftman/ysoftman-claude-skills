@@ -14,6 +14,7 @@ import type {
 	TurnMark,
 	WorkItem,
 } from "../types";
+import { MAIN } from "./agents";
 import {
 	clip,
 	cut,
@@ -47,7 +48,7 @@ import {
 	rainMessage,
 	rainSpeed,
 } from "./rain";
-import { lookFor } from "./sprites";
+import { FRAME_MS, lookFor } from "./sprites";
 import {
 	end,
 	isBusy,
@@ -63,6 +64,8 @@ import {
 import { PANE, RECENT_SHOWN, SHOWN } from "./theme";
 
 const agents = atom({ plugin: "summary", key: "agents" } as const, []);
+
+const main = atom({ plugin: "summary", key: "main" } as const, { ask: "" });
 
 const now = atom({ plugin: "summary", key: "now" } as const, 0);
 
@@ -177,6 +180,16 @@ const patch = async (
 		await update($, agents, (list) =>
 			list.map((a) => (a.id === id ? (fn(a) ?? a) : a)),
 		);
+	}
+};
+
+// the main agent's latest tool, none once its turn is over
+const noteTool = async ($: EngineInterface, tool: string | undefined) => {
+	if ((await read($, main)).tool !== tool) {
+		await update($, main, ({ ask }) => ({
+			ask,
+			...(tool === undefined ? {} : { tool }),
+		}));
 	}
 };
 
@@ -421,7 +434,8 @@ const scrollAgents = async ($: EngineInterface, perRow: number, by: number) =>
 	scrollShown(
 		$,
 		"agents",
-		Math.ceil((await read($, agents)).length / perRow),
+		// the main agent's card too
+		Math.ceil(((await read($, agents)).length + 1) / perRow),
 		by,
 	);
 
@@ -714,7 +728,7 @@ const discover = async ($: EngineInterface, id: string, model: string) => {
 	await update($, agents, (list) =>
 		list.some((a) => a.id === id)
 			? list
-			: [...list, { ...row, look: lookFor(id, list) }],
+			: [...list, { ...row, look: lookFor(id, [MAIN, ...list]) }],
 	);
 	await update($, now, () => row.startedAt);
 };
@@ -907,6 +921,8 @@ export const register: Register = (on) => {
 	let ask = "";
 	let draining = false;
 	let tick = 0;
+	// the critters' frame at the last tick
+	let lastFrame = 0;
 	let root: string | undefined;
 	const rain = newRain();
 	// the tokens the last main model call took
@@ -968,15 +984,14 @@ export const register: Register = (on) => {
 				running.length,
 				stepTokens,
 			);
-			// A turn alone redraws once a second for its elapsed time. Background
+			// A turn alone redraws as the main agent's critter steps. Background
 			// work redraws five times a second, idle too, so that its spinner is
 			// seen to turn: every other frame of the ones a busy pane draws.
-			const every = (await read($, tasks)).some(isRunning)
-				? BG_TICKS
-				: since > 0
-					? 10
-					: 100;
-			if (busy || tick % every === 0) {
+			const every = (await read($, tasks)).some(isRunning) ? BG_TICKS : 100;
+			const frame = Math.floor((await $.clock.now()) / FRAME_MS);
+			const isStep = since > 0 && frame !== lastFrame;
+			lastFrame = frame;
+			if (busy || isStep || tick % every === 0) {
 				$.ui.invalidate("ui.render");
 			}
 		});
@@ -1112,7 +1127,10 @@ export const register: Register = (on) => {
 			const rest = list.filter((a) => a.id !== row.id);
 			// one resumed keeps its look, whoever has left since it got it
 			const was = list.find((a) => a.id === row.id);
-			return [...rest, { ...row, look: was?.look ?? lookFor(row.id, rest) }];
+			return [
+				...rest,
+				{ ...row, look: was?.look ?? lookFor(row.id, [MAIN, ...rest]) },
+			];
 		});
 		await update($, now, () => row.startedAt);
 
@@ -1169,13 +1187,15 @@ export const register: Register = (on) => {
 			"name" in e ? e.name : undefined,
 		);
 		const [, ran] = await Promise.all([
-			id === undefined || tool === "SubagentHandback"
-				? undefined
-				: patch($, id, (a) =>
-						a.status === "running" && a.tool === tool
-							? undefined
-							: { ...a, status: "running", tool },
-					),
+			id === undefined
+				? noteTool($, tool)
+				: tool === "SubagentHandback"
+					? undefined
+					: patch($, id, (a) =>
+							a.status === "running" && a.tool === tool
+								? undefined
+								: { ...a, status: "running", tool },
+						),
 			next(e),
 		]);
 		await record($, tool, id, ran);
@@ -1278,6 +1298,7 @@ export const register: Register = (on) => {
 			await refreshGit($, root);
 		}
 		if (id === undefined) {
+			await noteTool($, undefined);
 			const mark: TurnMark = { ms: e.durationMs, ok: e.reason === "answer" };
 			await update($, turns, (list) => [...list, mark].slice(-TURNS_MAX));
 			if (loaded.length > 0) {
@@ -1345,6 +1366,10 @@ export const register: Register = (on) => {
 			loaded = isCommand ? [name] : [];
 		}
 		if (e.origin.kind === "composer" || e.origin.kind === "bridge") {
+			// one sent while a turn runs joins that turn, which keeps its card
+			if (e.turnId === undefined) {
+				await update($, main, (m) => ({ ...m, ask: line(e.text.trim()) }));
+			}
 			await update($, agents, (list) => list.filter(isLive));
 			// kept past the end, the place would hide the first of the agents to
 			// come
@@ -1470,6 +1495,7 @@ export const register: Register = (on) => {
 			tabKeys: await read($, tabs),
 			hideKey: await read($, hideKey),
 			onToggle: () => toggle($, root),
+			main: await read($, main),
 			list: await read($, agents),
 			runs: await read($, skillRuns),
 			servers: await read($, mcp),

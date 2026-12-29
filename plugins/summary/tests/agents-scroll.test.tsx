@@ -35,6 +35,7 @@ const agent = (
 	...(status === "running" ? {} : { endedAt: 1_000 }),
 });
 
+// the pane puts the main agent's card before them, at rest: no turn runs here
 const crew = (n: number, status?: AgentRow["status"]) =>
 	Array.from({ length: n }, (_, i) => agent(`n${i + 1}`, status));
 
@@ -191,7 +192,7 @@ const setup = ($: Engine, on: On, stored: Record<string, unknown> = {}) => {
 
 test("▼ brings every agent into view a line at a time, ▲ goes back", async ($, on) => {
 	const { drawn, press } = setup($, on);
-	for (const { label } of crew(9)) {
+	for (const { label } of crew(8)) {
 		await $.agent.spawn({
 			tool_use_id: `tu-${label}`,
 			prompt: "do it",
@@ -230,7 +231,10 @@ test("▼ brings every agent into view a line at a time, ▲ goes back", async (
 					i === places.length - 1,
 				]);
 			}
-			expect([...seen].sort()).toEqual(crew(9).map((a) => a.label));
+			expect([...seen].sort()).toEqual([
+				"main",
+				...crew(8).map((a) => a.label),
+			]);
 			// one more at the end stays there
 			await press(surface, columns, "agents-down");
 			expect(titleOf(await drawn(surface, columns))).toContain(
@@ -253,10 +257,13 @@ test("three lines of cards or fewer draw no ▲/▼ and no place", async ($, on)
 			[WIDE, 6],
 			[NARROW, 3],
 		] as const) {
-			set("agents", crew(count));
+			set("agents", crew(count - 1));
 			const root = await drawn(surface, columns);
-			expect(titleOf(root)).toBe(`agents  ${count} running`);
-			expect(linesOf(root).flat()).toEqual(crew(count).map((a) => a.label));
+			expect(titleOf(root)).toBe(`agents  ${count - 1} running · 1 idle`);
+			expect(linesOf(root).flat()).toEqual([
+				"main",
+				...crew(count - 1).map((a) => a.label),
+			]);
 			expect(
 				all(root).filter((d) => String(d.props?.key).startsWith("agents-")),
 			).toEqual([]);
@@ -264,10 +271,10 @@ test("three lines of cards or fewer draw no ▲/▼ and no place", async ($, on)
 			await wheel(cardsTop(root), 1);
 			expect(moves.splice(0)).toEqual([1]);
 
-			set("agents", crew(count + 1));
+			set("agents", crew(count));
 			const more = await drawn(surface, columns);
-			expect(titleOf(more)).toBe(
-				`agents  1-${count}/${count + 1} · ${count + 1} running`,
+			expect(titleOf(more)).toMatch(
+				new RegExp(`^agents {2}1-${count}/${count + 1} · ${count} running`),
 			);
 			expect(all(more).some((d) => /more agents/.test(text(d)))).toBe(false);
 		}
@@ -276,7 +283,7 @@ test("three lines of cards or fewer draw no ▲/▼ and no place", async ($, on)
 
 test("the wheel moves the cards a line when over them, the pane elsewhere and past either end", async ($, on) => {
 	const { drawn, held, moves, set, wheel } = setup($, on, {
-		agents: crew(9),
+		agents: crew(8),
 	});
 	const at = () => (held("scrollAt") as { agents?: number })?.agents ?? 0;
 	for (const surface of SURFACES) {
@@ -322,7 +329,7 @@ test("the wheel moves the cards a line when over them, the pane elsewhere and pa
 });
 
 test("in a pane window moved down the wheel finds the cards where they show", async ($, on) => {
-	const { drawn, held, moves, wheel } = setup($, on, { agents: crew(9) });
+	const { drawn, held, moves, wheel } = setup($, on, { agents: crew(8) });
 	const top = cardsTop(await drawn("terminal", WIDE), 80);
 	// the window 20 rows above the cards, the wheel asking for one more
 	await drawn("terminal", WIDE, top - 20);
@@ -338,7 +345,7 @@ test("in a pane window moved down the wheel finds the cards where they show", as
 
 test("with cards past those shown, the wheel still finds the commands list", async ($, on) => {
 	const { drawn, held, moves, press, set, wheel } = setup($, on, {
-		agents: crew(9),
+		agents: crew(8),
 	});
 	for (let i = 0; i <= HISTORY_ROWS; i++) {
 		await $.tool.call({ tool: "Bash", command: `echo ${i}` } as never);
@@ -380,7 +387,7 @@ test("with cards past those shown, the wheel still finds the commands list", asy
 	}
 });
 
-test("past the cards shown, those at work come first, then the idle, then the ended", async ($, on) => {
+test("past the cards shown, the main agent and those at work come first, then the idle, then the ended", async ($, on) => {
 	const mixed = [
 		agent("done1", "done"),
 		agent("idle1", "idle"),
@@ -392,33 +399,33 @@ test("past the cards shown, those at work come first, then the idle, then the en
 	const { drawn, set } = setup($, on);
 	for (const surface of SURFACES) {
 		// what fits stays in the order it began
-		set("agents", mixed);
+		set("agents", mixed.slice(0, 5));
 		set("scrollAt", { crons: 0, mcp: 0 });
 		expect(linesOf(await drawn(surface, WIDE))).toEqual([
-			["done1", "idle1"],
-			["run1", "failed1"],
-			["run2", "idle2"],
+			["main", "done1"],
+			["idle1", "run1"],
+			["failed1", "run2"],
 		]);
 
 		set("agents", [...mixed, agent("killed1", "killed"), agent("run3")]);
 		expect(linesOf(await drawn(surface, WIDE))).toEqual([
-			["run1", "run2"],
-			["run3", "idle1"],
-			["idle2", "done1"],
+			["main", "run1"],
+			["run2", "run3"],
+			["idle1", "idle2"],
 		]);
 		set("scrollAt", { crons: 0, mcp: 0, agents: 1 });
 		expect(linesOf(await drawn(surface, WIDE))).toEqual([
-			["run3", "idle1"],
-			["idle2", "done1"],
-			["failed1", "killed1"],
+			["run2", "run3"],
+			["idle1", "idle2"],
+			["done1", "failed1"],
 		]);
 		// one card a line, the first six no longer fit either
 		set("agents", mixed);
 		set("scrollAt", { crons: 0, mcp: 0 });
 		expect(linesOf(await drawn(surface, NARROW))).toEqual([
+			["main"],
 			["run1"],
 			["run2"],
-			["idle1"],
 		]);
 	}
 });
@@ -426,7 +433,7 @@ test("past the cards shown, those at work come first, then the idle, then the en
 test("a place past the end of a shorter list is drawn, and left, from its last line", async ($, on) => {
 	const { drawn, held, moves, press, set, wheel } = setup($, on);
 	for (const surface of SURFACES) {
-		set("agents", crew(9));
+		set("agents", crew(8));
 		set("scrollAt", { crons: 0, mcp: 0, agents: 4 });
 		expect(titleOf(await drawn(surface, WIDE))).toContain(" 5-9/9 ");
 		// the first ▲ moves the cards at once
@@ -442,7 +449,7 @@ test("a place past the end of a shorter list is drawn, and left, from its last l
 
 test("a prompt that clears the ended agents takes the place back with them", async ($, on) => {
 	const { drawn, held, set } = setup($, on, {
-		agents: [agent("run1"), ...crew(8, "done")],
+		agents: [agent("run1"), ...crew(7, "done")],
 		scrollAt: { crons: 0, mcp: 0, agents: 2 },
 	});
 	expect(titleOf(await drawn("terminal", WIDE))).toContain(" 5-9/9 ");
@@ -453,14 +460,14 @@ test("a prompt that clears the ended agents takes the place back with them", asy
 	});
 	expect((held("agents") as AgentRow[]).map((a) => a.id)).toEqual(["run1"]);
 	// the agents to come are seen from the first
-	set("agents", crew(9));
+	set("agents", crew(8));
 	for (const surface of SURFACES) {
 		expect(titleOf(await drawn(surface, WIDE))).toContain(" 1-6/9 ");
 	}
 });
 
 test("a scrollAt stored before the cards scrolled works, and the boxes keep each other's place", async ($, on) => {
-	const { drawn, held, press, set } = setup($, on, { agents: crew(9) });
+	const { drawn, held, press, set } = setup($, on, { agents: crew(8) });
 	await $.classic.Stop({
 		stop_hook_active: false,
 		background_tasks: [],
@@ -578,7 +585,7 @@ test("where the counts once went under the title, the section still takes the ro
 			expect([columns, rowsOf(kids(section)[0] ?? {})]).toEqual([columns, 1]);
 			expect([columns, rowsOf(section)]).toEqual([
 				columns,
-				agentRows(list, columns - 2),
+				agentRows([agent("main", "idle"), ...list], columns - 2),
 			]);
 		}
 	}
@@ -588,7 +595,6 @@ test("counts that do not fit the title's row are left out from the last, failure
 	const { drawn } = setup($, on, {
 		agents: [
 			...crew(4),
-			agent("idle1", "idle"),
 			agent("done1", "done"),
 			agent("failed1", "failed"),
 			agent("killed1", "killed"),

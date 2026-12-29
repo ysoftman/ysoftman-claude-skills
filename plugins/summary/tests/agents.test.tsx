@@ -1,6 +1,7 @@
 import type { AgentStatus, On } from "claude-code";
 import type { Engine } from "claude-code/testing";
 import { expect, mock, test } from "claude-code/testing";
+import { MAIN } from "../hooks/agents";
 import {
 	CRITTERS,
 	critterOf,
@@ -108,12 +109,13 @@ const setup = ($: Engine, on: On) => {
 				view: {},
 			},
 		});
-	// what the first card says beside its critter, row by row
+	// what the first agent's card, the one after the main agent's, says beside
+	// its critter, row by row
 	const words = async (surface: "terminal" | "desktop" = "terminal") => {
 		const ui = await pane(surface, 100);
-		const card = (await ui.findAll({ type: "Box" })).find(
+		const card = (await ui.findAll({ type: "Box" })).filter(
 			(b) => b.props.height === SPRITE_ROWS,
-		);
+		)[1];
 		await ui.unmount();
 		type Node = { children?: (Node | string)[] } | string;
 		const text = (n: Node): string =>
@@ -126,7 +128,7 @@ const setup = ($: Engine, on: On) => {
 
 test("each agent has a card with its critter, two a row, one a row in a narrow pane", async ($, on) => {
 	const { pane, spawn } = setup($, on);
-	for (const name of ["one", "two", "three"]) {
+	for (const name of ["one", "two"]) {
 		await spawn(name);
 	}
 	for (const surface of ["terminal", "desktop"] as const) {
@@ -149,7 +151,7 @@ test("each agent has a card with its critter, two a row, one a row in a narrow p
 					)
 					.filter((count) => count > 0),
 			).toEqual([...perRow]);
-			for (const name of ["one", "two", "three"]) {
+			for (const name of ["main", "one", "two"]) {
 				expect(
 					await ui.find({ type: "Text", text: new RegExp(`^${name}$`) }),
 				).toBeDefined();
@@ -157,13 +159,6 @@ test("each agent has a card with its critter, two a row, one a row in a narrow p
 			await ui.unmount();
 		}
 	}
-});
-
-test("without agents the pane has no agents section", async ($, on) => {
-	const { pane } = setup($, on);
-	const ui = await pane("terminal", 60);
-	expect(await ui.find({ type: "Text", text: /^agents/ })).toBeUndefined();
-	await ui.unmount();
 });
 
 test("a card says what its agent does as its tool changes", async ($, on) => {
@@ -423,4 +418,21 @@ test("the card of an agent that ended goes after ten seconds, a failed or idle o
 	Object.assign(live, { a4: "completed", a5: "completed" });
 	await clock.advance(12_000);
 	expect(await names()).toEqual(["failed"]);
+});
+
+test("no subagent gets the main agent's cat while other critters are free", async ($, on) => {
+	const { rows, spawn } = setup($, on);
+	for (let i = 0; i < CRITTERS.length - 1; i++) {
+		await spawn(`n${i}`);
+	}
+	expect(
+		rows()
+			.map((a) => critterOf(lookOf(a)).name)
+			.sort(),
+	).toEqual(
+		CRITTERS.slice(1)
+			.map((c) => c.name)
+			.sort(),
+	);
+	expect(critterOf(MAIN.look).name).toBe("cat");
 });

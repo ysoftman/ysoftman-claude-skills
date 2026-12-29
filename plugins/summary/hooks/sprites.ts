@@ -390,9 +390,11 @@ export const verbOf = (mood: Mood, look: number, t: number) => {
 const idHash = (id: string) =>
 	[...id].reduce((h, ch) => (h * 31 + (ch.codePointAt(0) ?? 0)) >>> 0, 7);
 
+type Look = Pick<AgentRow, "id" | "look">;
+
 // The look an agent gets: the critter its id points at, or the next that fewer
 // agents of the list have, in the first color none of those wears.
-export const lookFor = (id: string, list: AgentRow[]) => {
+export const lookFor = (id: string, list: Look[]) => {
 	const from = idHash(id) % CRITTERS.length;
 	const taken = list.map(lookOf);
 	const sharing = (critter: number) =>
@@ -409,7 +411,7 @@ export const lookFor = (id: string, list: AgentRow[]) => {
 };
 
 // a row stored before agents had critters names none
-export const lookOf = (a: AgentRow) => a.look ?? idHash(a.id) % CRITTERS.length;
+export const lookOf = (a: Look) => a.look ?? idHash(a.id) % CRITTERS.length;
 
 export const critterOf = (look: number) => {
 	const critter = at(CRITTERS, look);

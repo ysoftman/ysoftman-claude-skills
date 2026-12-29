@@ -35,12 +35,56 @@ export const cardColumns = (inner: number) =>
 		? 2
 		: 1;
 
+// The main agent, which no list of agents holds: always there, always the cat,
+// which the others get only once they are out of critters.
+export const MAIN = { id: "main", look: 0 };
+
+export type MainValues = {
+	// when the turn in progress began, 0 between turns
+	since: number;
+	// how long the last turn took
+	last: number;
+	// the model's tag, its effort after a dot
+	tag: string;
+	// the last prompt's first line
+	ask: string;
+	// the tool the turn called last
+	tool?: string;
+};
+
+// the main agent as a row of the agents: at rest, its last turn's time
+export const mainRow = ({
+	since,
+	last,
+	tag,
+	ask,
+	tool,
+}: MainValues): AgentRow => ({
+	...MAIN,
+	label: "main",
+	model: tag.split(" · ")[0] ?? "",
+	description: ask,
+	...(since > 0
+		? {
+				status: "running",
+				startedAt: since,
+				...(tool === undefined ? {} : { tool }),
+			}
+		: { status: "idle", startedAt: 0, endedAt: last }),
+});
+
 const rank = (a: AgentRow) =>
-	a.status === "running" ? 0 : a.status === "idle" ? 1 : 2;
+	a.id === MAIN.id
+		? 0
+		: a.status === "running"
+			? 1
+			: a.status === "idle"
+				? 2
+				: 3;
 
 // The agents drawn, SHOWN lines of cards from line `at` on: in the order they
-// began, or, once there are more than that, those at work first and the ended
-// last, so that the top is where the work is.
+// began, or, once there are more than that, the main agent, then those at work
+// and the ended last, so that the top is where the work is.
 const shownAgents = (list: AgentRow[], inner: number, at: number) => {
 	const perRow = cardColumns(inner);
 	const lines = Math.ceil(list.length / perRow);

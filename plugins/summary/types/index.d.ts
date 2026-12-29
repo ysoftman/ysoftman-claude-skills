@@ -15,6 +15,14 @@ export type AgentRow = {
 	look?: number;
 };
 
+// what the main agent's card says of it, beside what the pane knows already
+export type MainAgent = {
+	// the first line of the last prompt a person sent
+	ask: string;
+	// the tool the turn in progress called last
+	tool?: string;
+};
+
 export type WorkItem = {
 	id: string;
 	at: number;
@@ -140,6 +148,7 @@ declare module "claude-code" {
 	interface PluginState {
 		summary: {
 			agents: AgentRow[];
+			main: MainAgent;
 			now: number;
 			recent: WorkItem[];
 			dirty: number;

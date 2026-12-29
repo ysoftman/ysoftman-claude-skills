@@ -554,7 +554,7 @@ test("matrix rain falls at the bottom of the pane, over the shortcuts, only whil
 	const root = (await ui.drawn()) as unknown as Node;
 	// docked: the pane takes its full height and a spacer pushes the rain down
 	expect(root.props.minHeight).toBe(PANE.props.scroll.bodyRows);
-	expect(root.children.at(-3)?.props.flexGrow).toBe(1);
+	expect(root.children.at(-4)?.props.flexGrow).toBe(1);
 	const raster = root.children.at(-2);
 	expect(raster?.type).toBe("Raster");
 	expect(raster?.props).toMatchObject({ key: "rain", columns: 100, rows: 6 });
@@ -858,7 +858,7 @@ test("the header glows only while something runs", async ($, on) => {
 	expect(await shows(/^🤖 1 agent$/)).toBe(true);
 });
 
-test("a turn the hint line says is running shows as working, redrawn once a second", async ($, on) => {
+test("a turn the hint line says is running shows as working, redrawn as the main agent's critter steps", async ($, on) => {
 	let invalidations = 0;
 	on("ui.invalidate", (_, e, next) => {
 		invalidations++;
@@ -883,7 +883,9 @@ test("a turn the hint line says is running shows as working, redrawn once a seco
 	await clock.advance(3_000);
 	expect(await shows(/^⏳ working 3s$/)).toBe(true);
 	expect(await header()).toBe(C.mauve);
-	expect(invalidations).toBeLessThanOrEqual(4);
+	// four steps a second
+	expect(invalidations).toBeGreaterThanOrEqual(11);
+	expect(invalidations).toBeLessThanOrEqual(13);
 
 	await hint(false);
 	expect(await shows(/working/)).toBe(false);
@@ -1949,4 +1951,57 @@ test("the PR is read from the remote gh would pick, on its own host", () => {
 	).toEqual({ host: "github.com", owner: "me", name: "repo" });
 	expect(remoteRepo("remote.origin.url /srv/git/repo.git\n")).toBeUndefined();
 	expect(remoteRepo("")).toBeUndefined();
+});
+
+test("the main agent has a card with no subagent there: at rest, then at what its turn does", async ($, on) => {
+	const { clock } = await setup($, on);
+	await $.command.run({ command: "summary", args: "" } as never);
+	const hint = async (isWorking: boolean) => {
+		const ui = await $.ui.mount({
+			plugin: "summary",
+			surface: "terminal",
+			...HINT,
+			props: { ...HINT.props, isWorking },
+		});
+		await ui.unmount();
+		await clock.advance(100);
+	};
+	const says = async (...texts: RegExp[]) => {
+		for (const surface of ["terminal", "desktop"] as const) {
+			const ui = await $.ui.mount({ plugin: "summary", surface, ...PANE });
+			for (const text of [/^main$/, ...texts]) {
+				expect([text, (await ui.find({ type: "Text", text }))?.text]).toEqual([
+					text,
+					expect.any(String),
+				]);
+			}
+			await ui.unmount();
+		}
+	};
+	const prompt = (text: string, kind: string) =>
+		$.prompt.submit({ text, wait: false, origin: { kind } } as never);
+
+	await says(/^agents {2}1 idle$/, /^snoozing$/);
+
+	await prompt("fix the pane\nand test it", "composer");
+	await hint(true);
+	await clock.advance(5_000);
+	await says(
+		/^agents {2}1 running$/,
+		/^fix the pane$/,
+		/^(pondering|daydreaming|brewing)\.+ *$/,
+		/^5s /,
+	);
+	await $.tool.call({ tool: "Bash", command: "ls" } as never);
+	await says(/^(hammering|crunching|tinkering)\.+ * Bash$/);
+	// a notification is no one's ask
+	await prompt("<task-notification></task-notification>", "task-notification");
+	await says(/^fix the pane$/);
+
+	await hint(false);
+	await $.turn.complete({ ...finish("t1", "done"), durationMs: 65_000 });
+	await says(/^agents {2}1 idle$/, /^snoozing$/, /^1m05s /);
+	// the next turn begins with no tool
+	await hint(true);
+	await says(/^(pondering|daydreaming|brewing)\.+ *$/);
 });

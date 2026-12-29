@@ -4,6 +4,7 @@ import type {
 	Alert,
 	BackgroundTask,
 	CommandRun,
+	MainAgent,
 	McpServer,
 	PullRequest,
 	RepoState,
@@ -14,7 +15,7 @@ import type {
 	TurnMark,
 	WorkItem,
 } from "../types";
-import { agentsBox, cardColumns, cardRows } from "./agents";
+import { agentsBox, cardColumns, cardRows, mainRow } from "./agents";
 import { hhmm, nextFire } from "./cron";
 import { ago, cells, elapsed, kilo, uptime, wrap } from "./format";
 import {
@@ -54,6 +55,8 @@ export type PaneValues = {
 	hideKey: string;
 	onToggle: () => unknown;
 	list: AgentRow[];
+	// what the main agent was asked last, and the tool its turn called last
+	main: MainAgent;
 	runs: SkillRun[];
 	servers: McpServer[];
 	gain: RtkState;
@@ -85,7 +88,7 @@ export type PaneValues = {
 };
 
 // Where the agents' cards stand: their first row counted from the tree's end,
-// the rows they take, none without agents, and the cards a line has. From the
+// the rows they take and the cards a line has. From the
 // end, as the boxes above and the blank rows that fill the pane vary more than
 // the rain and the shortcuts below.
 export type Cards = { fromEnd: number; rows: number; perRow: number };
@@ -121,6 +124,7 @@ export const paneView = ({
 	hideKey,
 	onToggle,
 	list,
+	main,
 	runs,
 	servers,
 	gain,
@@ -311,7 +315,12 @@ export const paneView = ({
 		wrap(text, inner - indent).map((row) => ({ text: row, color, indent })),
 	);
 	const perRow = cardColumns(inner);
-	const cards = cardRows(list, inner);
+	// the main agent first, then its subagents
+	const crew = [
+		mainRow({ since, last: marks.at(-1)?.ms ?? 0, tag, ...main }),
+		...list,
+	];
+	const cards = cardRows(crew, inner);
 	// Under the cards: a blank row, the rain, the shortcuts. The desktop has a
 	// Raster too, but one that draws an empty box.
 	onCards({
@@ -630,16 +639,15 @@ export const paneView = ({
 				)}
 			</Box>
 			<Box flexGrow={1} />
-			{/* the agents at work stand on the rain, while there are any */}
-			{list.length > 0 &&
-				agentsBox({
-					els,
-					t,
-					inner,
-					list,
-					offset: agentsAt,
-					onScroll: (by) => onAgentsScroll(by, perRow),
-				})}
+			{/* the agents stand on the rain, the main one always there */}
+			{agentsBox({
+				els,
+				t,
+				inner,
+				list: crew,
+				offset: agentsAt,
+				onScroll: (by) => onAgentsScroll(by, perRow),
+			})}
 			{"Raster" in els && (
 				<els.Raster
 					key={RAIN}
