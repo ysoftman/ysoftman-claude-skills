@@ -21,6 +21,7 @@ import {
 	ARROWS,
 	arrows,
 	clampScroll,
+	fit,
 	historyBox,
 	MARK,
 	pinnedRows,
@@ -259,13 +260,8 @@ export const paneView = ({
 	const keycap = (k: string) => (
 		<Text backgroundColor={C.surface0} color={C.lavender}>{` ${k} `}</Text>
 	);
-	// recents's summaries in lines that fit beside the mark, a row each, so the
-	// rows above the commands list are known
 	const workFrom = clampScroll(scrolls.recents ?? 0, work.length, RECENT_SHOWN);
 	const workShown = work.slice(workFrom, workFrom + RECENT_SHOWN);
-	const workLines = workShown.map((w) =>
-		wrap(w.text ?? "summarizing…", inner - 2),
-	);
 	// The shortcuts, under the rain: wrapped here, not by the surface, so that
 	// the rows under the agents' cards are known.
 	const shortcut = (key: string, label: string) => ({
@@ -363,14 +359,11 @@ export const paneView = ({
 	const gitRows = Math.max(1, commitsShown.length);
 	// The commands list's first row in the tree, for the wheel: the header and
 	// the rule a row each, then each section above the list with its title and
-	// the blank row under it: scheduled (a row a cron) and recents (a row a
-	// summary line, one for each item's time), then the commands title and the
+	// the blank row under it: scheduled (a row a cron) and recents (a row an
+	// item), then the commands title and the
 	// rows of the background work it holds above the list.
 	const recentsTop = 2 + (scheduled.length > 0 ? 2 + cronsShown.length : 0) + 1;
-	const recentsRows =
-		work.length === 0
-			? 1
-			: workLines.reduce((n, lines) => n + lines.length + 1, 0);
+	const recentsRows = Math.max(1, workShown.length);
 	onAreas([
 		{ box: "crons", top: 3, rows: cronsShown.length },
 		{ box: "recents", top: recentsTop, rows: recentsRows },
@@ -465,41 +458,35 @@ export const paneView = ({
 				)}
 				{workShown.map((w, i) => {
 					const isNewest = workFrom + i === 0;
-					const line = (text: string) => (
-						<Text
-							wrap="truncate-end"
-							bold={isNewest}
-							color={!isNewest || w.text === undefined ? C.subtext : C.text}
-						>
-							{text}
-						</Text>
-					);
+					const said = w.text ?? "summarizing…";
+					// after the summary, two cells apart. One too long for the row
+					// takes the place of the tokens, then of how long it took, and
+					// only then is cut.
+					const took = [
+						`${ago(t - w.at)} ago`,
+						elapsed(w.durationMs),
+						...(w.tokens === undefined ? [] : [kilo(w.tokens)]),
+					];
+					const room = () => inner - 2 - 2 - cells(took.join(" · "));
+					while (took.length > 1 && cells(said) > room()) {
+						took.pop();
+					}
 					return (
-						<Box flexDirection="column">
-							{(workLines[i] ?? []).map((text, j) =>
-								j === 0 ? (
-									<Box gap={1}>
-										{w.text === undefined ? (
-											<Text color={C.peach}>{spin}</Text>
-										) : (
-											<Text color={C.green}>✓</Text>
-										)}
-										{line(text)}
-									</Box>
-								) : (
-									<Box paddingLeft={2}>{line(text)}</Box>
-								),
-							)}
-							<Box paddingLeft={2}>
-								<Text wrap="truncate-end" color={C.overlay}>
-									{[
-										`${ago(t - w.at)} ago`,
-										elapsed(w.durationMs),
-										...(w.tokens === undefined ? [] : [kilo(w.tokens)]),
-									].join(" · ")}
-								</Text>
-							</Box>
-						</Box>
+						<Text wrap="truncate-end">
+							{w.text === undefined ? (
+								<Text color={C.peach}>{spin}</Text>
+							) : (
+								<Text color={C.green}>✓</Text>
+							)}{" "}
+							<Text
+								bold={isNewest}
+								color={!isNewest || w.text === undefined ? C.subtext : C.text}
+							>
+								{fit(said, Math.max(1, room()))}
+							</Text>
+							{"  "}
+							<Text color={C.overlay}>{took.join(" · ")}</Text>
+						</Text>
 					);
 				})}
 			</Box>

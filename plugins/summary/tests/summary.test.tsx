@@ -1129,32 +1129,28 @@ const echo = async ($: Engine, n: number) => {
 const SUMMARY_LONG =
 	"요약이 길면 좁은 열에서 여러 줄로 나뉘고 아주아주긴단어도 칸 단위로 끊긴다";
 
-test("with recents of several lines a wheel over the list scrolls it, one over recents moves the pane", async ($, on) => {
+test("a long summary takes one row of recents: a wheel under it finds the list, one over it moves the pane", async ($, on) => {
 	const { ai, clock, historyAt, moves } = await setup($, on);
 	ai.text = SUMMARY_LONG;
 	await finishOne($, clock, "m1");
 	// two commands more than the box shows: its first row goes down to 2
 	await echo($, HISTORY_ROWS + 2);
 	await draw($, 60);
-	// one column of 60: summary lines of 54 cells beside the mark, a row each,
-	// then its time; recents's title above them, a blank row and the commands
-	// title under
-	const lines = wrap(SUMMARY_LONG, 60 - 2 - 2).length;
-	expect(lines).toBeGreaterThan(1);
-	const top = 2 + 1 + lines + 2 + 1;
+	expect(wrap(SUMMARY_LONG, 60 - 2 - 2).length).toBeGreaterThan(1);
+	// recents's title and its one item, a blank row and the commands title
+	const top = 2 + 1 + 1 + 1 + 1;
 
-	// the summary's last line, the row above the list, and the row the list
-	// stood on above recents: the pane moves
-	for (const row of [2 + lines, top - 1, 3]) {
+	// the summary, and the row above the list: the pane moves
+	for (const row of [3, top - 1]) {
 		await wheel($, row);
 	}
-	expect(moves).toHaveLength(3);
+	expect(moves).toHaveLength(2);
 	expect(historyAt()).toBe(0);
 
 	await wheel($, top);
 	await wheel($, top + HISTORY_ROWS - 1);
 	expect(historyAt()).toBe(2);
-	expect(moves).toHaveLength(3);
+	expect(moves).toHaveLength(2);
 });
 
 test("with crons scheduled, the list moves down by scheduled's rows", async ($, on) => {
@@ -1217,61 +1213,51 @@ test("wrap breaks at spaces by terminal cells, a wide character taking two", () 
 	}
 });
 
-test("recents wraps its summaries itself, a row a line", async ($, on) => {
+test("recents gives each item one row, a long summary taking the place of its tokens, then its time", async ($, on) => {
 	const { ai, clock } = await setup($, on);
+	const middle = "요약이 조금 길면 뒤에 붙는 토큰부터 뺀다";
 	const long =
-		"요약이 길면 좁은 열에서 여러 줄로 나뉘고 아주아주아주아주아주아주긴단어도 칸 단위로 끊긴다";
-	ai.text = long;
-	await finishOne($, clock, "m1");
-	ai.text = "summary pane 커밋";
-	await finishOne($, clock, "m2");
-	const summaries = [ai.text, long];
-	const walk = (n: Drawn | string, hit: (d: Drawn) => boolean): Drawn[] =>
-		typeof n === "string"
-			? []
-			: hit(n)
-				? [n]
-				: (n.children ?? []).flatMap((c) => walk(c, hit));
-
+		"요약이 아주 길면 토큰과 걸린 시간을 모두 빼고도 자리가 모자라 마지막에는 요약 끝을 줄임표로 자른다";
+	for (const [i, text] of ["짧은 요약", middle, long].entries()) {
+		ai.text = text;
+		await finishOne($, clock, `m${i}`);
+	}
 	for (const surface of ["terminal", "desktop"] as const) {
-		for (const bodyColumns of [60, 100, 140]) {
+		for (const [bodyColumns, expected] of [
+			[
+				60,
+				[
+					/^✓ 요약이 아주 길면 .+… {2}\d+s ago$/,
+					/^✓ 요약이 조금 .+ 뺀다 {2}\d+s ago · 12s$/,
+					/^✓ 짧은 요약 {2}\d+s ago · 12s · 58k$/,
+				],
+			],
+			[
+				140,
+				[
+					/^✓ 요약이 아주 길면 .+ 자른다 {2}\d+s ago · 12s · 58k$/,
+					/^✓ 요약이 조금 .+ 뺀다 {2}\d+s ago · 12s · 58k$/,
+					/^✓ 짧은 요약 {2}\d+s ago · 12s · 58k$/,
+				],
+			],
+		] as const) {
 			const ui = await $.ui.mount({
 				plugin: "summary",
 				surface,
 				...PANE,
 				props: { ...PANE.props, bodyColumns },
 			});
-			const root = (await ui.drawn()) as unknown as Drawn;
+			const rows = (
+				await ui.findAll({ type: "Text", text: /^✓ .*(요약).* ago/ })
+			).map((d) => d.text);
 			await ui.unmount();
-			// the cells beside the mark inside the section's padding
-			const room = bodyColumns - 2 - 2;
-			const [box] = walk(
-				root,
-				(d) =>
-					d.props?.flexDirection === "column" &&
-					d.props?.paddingX !== undefined &&
-					/^recents/.test(titlesIn(d)[0] ?? ""),
-			);
-			// the title, then each item's lines and its time
-			const items = (box?.children ?? []).slice(1) as Drawn[];
-			expect(items.map((item) => (item.children ?? []).length)).toEqual(
-				summaries.map((text) => wrap(text, room).length + 1),
-			);
-			// each line one row: cut, never wrapped, by the surface
-			const lines = items.map((item) =>
-				walk(item, (d) => d.type === "Text" && d.props?.bold !== undefined),
-			);
-			expect(lines.map((l) => l.map((d) => String(d.children?.[0])))).toEqual(
-				summaries.map((text) => wrap(text, room)),
-			);
-			for (const d of lines.flat()) {
-				expect(d.props?.wrap).toBe("truncate-end");
-				expect(cells(String(d.children?.[0]))).toBeLessThanOrEqual(room);
+			expect(rows).toHaveLength(3);
+			for (const [i, row] of rows.entries()) {
+				expect(row).toMatch(expected[i] ?? /never/);
+				expect(cells(row)).toBeLessThanOrEqual(bodyColumns - 2);
 			}
 		}
 	}
-	// the long one takes more than a line at 60
-	expect(wrap(long, 60 - 2 - 2).length).toBeGreaterThan(1);
 });
 
 test("turn time draws the latest turns that fit the pane", async ($, on) => {
@@ -2004,9 +1990,9 @@ test("recents scrolls through ten items by its arrows and the wheel, the pane pa
 		}
 	}
 
-	// header, rule and title above; five items of two rows
+	// header, rule and title above; five items of a row each
 	const top = 3;
-	const bottom = top + 5 * 2 - 1;
+	const bottom = top + 5 - 1;
 	for (const row of [top - 1, bottom + 1]) {
 		await wheel($, row);
 	}

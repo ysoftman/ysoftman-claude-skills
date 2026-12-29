@@ -1461,10 +1461,8 @@ export const register: Register = (on) => {
 				return row >= first && row < first + a.rows;
 			});
 			if (area !== undefined) {
-				// finished work is some rows high: an item a tick. At either end the
-				// pane moves.
-				const by = area.box === "recents" ? Math.sign(e.by) : e.by;
-				return (await scrollBox($, area.box, by)) ? {} : next(e);
+				// at either end the pane moves
+				return (await scrollBox($, area.box, e.by)) ? {} : next(e);
 			}
 
 			if (
