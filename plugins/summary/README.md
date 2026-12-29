@@ -126,6 +126,26 @@ approve 됐고 draft 가 아니며 CI 가 통과했거나 없으면 `⇢ ready: 
 - 남의 fork 에서 같은 브랜치 이름으로 연 PR 은 빼고, 내 fork 에서 연 PR 은 보여 준다.
 - 네트워크 호출이라 세션 시작과 턴이 끝날 때 읽되, 직전 조회 후 60초가 안 됐으면 건너뛴다. Bash 로 `git push` 나 `gh pr ...` 를 실행한 직후, 브랜치가 바뀐 뒤 처음 끝나는 턴에는 바로 읽는다. 쉬는 동안 받은 approve 는 다음 턴이 끝날 때 보인다.
 
+## 테마
+
+패널 색은 9개 테마 중에서 고른다. `/summary theme` 은 목록을 보여 주고(지금 쓰는 테마에 `●`), `/summary theme <이름>` 은 그 테마로 바꾼다. 고른 테마는 저장돼 다음 세션에도 쓰인다.
+
+| 이름         | 테마                                                                      |
+| ------------ | ------------------------------------------------------------------------- |
+| `mocha`      | Catppuccin Mocha (기본)                                                   |
+| `tokyo`      | Tokyo Night                                                               |
+| `rosepine`   | Rosé Pine                                                                 |
+| `dracula`    | Dracula                                                                   |
+| `nord`       | Nord                                                                      |
+| `kanagawa`   | Kanagawa                                                                  |
+| `gruvbox`    | Gruvbox Dark                                                              |
+| `everforest` | Everforest                                                                |
+| `matrix`     | Matrix Neon. 이 mod 가 만든 색으로, 매트릭스 비에 맞춘 검은 초록 바탕이다 |
+
+- 테마마다 패널의 색 자리 17개(바탕, 글자 3단계, 표면 3단계, 강조색 10개)를 채운다. 그 테마가 공개한 색을 쓰되, 테마에 없는 자리(분홍, 연보라 등)는 가장 가까운 색으로 채웠고 흐린 글자는 읽히도록 조금 밝혔다. 색은 `hooks/palettes.ts` 에 있다.
+- 패널 바탕도 테마를 따른다. 패널을 열 때 그 색으로 칠해 달라고 요청하고, 열려 있는 동안 테마를 바꾸면 다시 요청한다.
+- main 의 금빛 사자와 캐릭터의 눈, 살구색, 갈색은 테마가 바뀌어도 그대로다.
+
 ## 설치
 
 `/plugin marketplace add ysoftman/ysoftman-claude-skills` 후 `/plugin install summary@ysoftman-claude-skills` 로 설치한다. 개발 중에는 이 폴더를 plugin 디렉터리로 바로 로드한다(hot reload). 둘 중 하나를 쓴다.
@@ -135,13 +155,14 @@ approve 됐고 draft 가 아니며 CI 가 통과했거나 없으면 `⇢ ready: 
 
 myenv 의 `installclaudecode.sh` 는 이 mod 를 `ysoftman-claude-skills` marketplace 에서 설치하고, 아래 단축키도 그 키나 action 이 비어 있을 때만 `keybindings.json` 에 넣어 준다(예전 `app:toggleDiffPreSession` 바인딩은 옮겨 준다).
 
-Claude Code 2.1.296 에서 확인했다 (agents 카드는 2.1.358 의 테스트 kit 기준, PR 줄은 2.1.299, commands·scheduled 는 2.1.322, 백그라운드 작업 표시는 2.1.348 의 타입 파일과 테스트 kit 기준. 끝난 작업을 알아차리는 길과 `cc-plugin-sec-default` 기기에서 classic 훅이 돌지 않는 것은 2.1.348 에서 확인).
+Claude Code 2.1.296 에서 확인했다 (agents 카드와 테마는 2.1.358 의 테스트 kit 기준, PR 줄은 2.1.299, commands·scheduled 는 2.1.322, 백그라운드 작업 표시는 2.1.348 의 타입 파일과 테스트 kit 기준. 끝난 작업을 알아차리는 길과 `cc-plugin-sec-default` 기기에서 classic 훅이 돌지 않는 것은 2.1.348 에서 확인).
 
 ## 사용
 
 Claude 를 시작하면 패널이 바로 열린다. 다만 엔진은 요청 없이 연 패널을 터미널이 144칸(전에 열어 두고 손으로 닫지 않았다면 110칸) 이상일 때만 그린다. 그보다 좁으면 터미널을 넓히거나 `/summary` 를 실행할 때 보인다. `/reload-plugins` 때는 다시 열지 않는다.
 
 - `/summary`: 패널 열기/닫기. 다른 탭에 가려져 있으면 닫지 않고 앞으로 꺼낸다. 출력은 남기지 않는다.
+- `/summary theme`: 색 테마 목록. `/summary theme <이름>` 은 그 테마로 바꾼다 (위 "테마").
 - `/summary help`: 사용법. 단축키를 설정하지 않았으면 설정 방법도 보여 준다.
 - `/panes`: 모든 mod 패널을 한꺼번에 숨기고, 다시 실행하면 숨기기 전에 열려 있던 패널만 다시 연다. 엔진에 패널 열 전체를 숨기는 action 이 없고 plugin 은 자기 패널만 닫을 수 있어서, 패널을 가진 mod(summary, rule-guard)가 각자 `/panes` 를 hook 해 실행마다 숨기기와 보이기를 번갈아 한다. 단축키(`ctrl+x h`)로 쓰라고 둔 명령이라 출력은 남기지 않는다.
 

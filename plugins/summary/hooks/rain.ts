@@ -1,4 +1,4 @@
-import { C, PANE_BG, rgb } from "./theme";
+import { C, type ColorName, rgb } from "./theme";
 
 export const RAIN = "rain";
 
@@ -12,15 +12,16 @@ export const RAIN_GLYPHS = [
 	..."ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789",
 ].map((g) => g.codePointAt(0) ?? 0x20);
 
-export const RAIN_FADE = [
-	C.text,
-	C.green,
-	C.green,
-	C.teal,
-	C.teal,
-	C.surface2,
-	C.surface1,
-].map(rgb);
+// a drop's colors by name, head first; its trail always ends on the last
+export const RAIN_FADE: ColorName[] = [
+	"text",
+	"green",
+	"green",
+	"teal",
+	"teal",
+	"surface2",
+	"surface1",
+];
 
 export const TERMINAL_DEFAULT = 0x01000000;
 
@@ -81,7 +82,8 @@ export const rainCells = (
 ) => {
 	const words = new Uint32Array(columns * rows * 3).fill(TERMINAL_DEFAULT);
 	// the pane's own fill under every cell, so the rain shows no darker patch
-	const bg = rgb(PANE_BG);
+	const bg = rgb(C.bg);
+	const fade = RAIN_FADE.map((name) => rgb(C[name]));
 	for (let i = 2; i < words.length; i += 3) words[i] = bg;
 	for (let c = 0; c < columns; c++) {
 		const trail = 4 + (hash(c * 3 + 1) % (RAIN_FADE.length - 3));
@@ -101,8 +103,7 @@ export const rainCells = (
 				0x20;
 			words[i + 1] =
 				message === undefined
-					? (RAIN_FADE[d === 0 ? 0 : d + RAIN_FADE.length - trail] ??
-						TERMINAL_DEFAULT)
+					? (fade[d === 0 ? 0 : d + fade.length - trail] ?? TERMINAL_DEFAULT)
 					: rgb(d === 0 ? C.surface2 : C.surface1);
 		}
 	}

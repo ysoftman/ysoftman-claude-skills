@@ -1,7 +1,7 @@
 import type { Elements, RenderInput } from "claude-code";
 import type { BackgroundTask, CommandRun } from "../types";
 import { cells, elapsed, uptime, wrap } from "./format";
-import { C, SHOWN, SPINNER } from "./theme";
+import { C, SHOWN, SPINNER, tinted } from "./theme";
 
 // commands kept, and the rows the box shows of them
 export const HISTORY_MAX = 10;
@@ -11,14 +11,14 @@ export const MARK: Record<
 	Exclude<NonNullable<CommandRun["result"]>, "bg">,
 	{ icon: string; color: string }
 > = {
-	ok: { icon: "✓", color: C.green },
-	failed: { icon: "✗", color: C.red },
-	denied: { icon: "■", color: C.overlay },
+	ok: tinted({ icon: "✓" }, "green"),
+	failed: tinted({ icon: "✗" }, "red"),
+	denied: tinted({ icon: "■" }, "overlay"),
 };
 
 // a background shell that ended; while it runs its row is above the list,
 // with the background work
-const BG_OVER = { icon: "○", color: C.overlay };
+const BG_OVER = tinted({ icon: "○" }, "overlay");
 
 // The commands the list holds: one whose shell still runs is drawn above the
 // list, as the background work it left, and takes no row of the list.

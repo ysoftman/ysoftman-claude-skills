@@ -256,7 +256,7 @@ export const paneView = ({
 	const frame = Math.floor(t / 100);
 	const spin = SPINNER[frame % SPINNER.length];
 	const busy = isBusy(list, runs, work);
-	const glow = busy ? (GLOW[frame % GLOW.length] ?? C.mauve) : C.mauve;
+	const glow = C[(busy ? GLOW[frame % GLOW.length] : undefined) ?? "mauve"];
 	const width = Math.max(30, e.props.bodyColumns);
 	// cells inside the pane's padding: a section's rows, and the header's rule
 	const inner = width - 2;

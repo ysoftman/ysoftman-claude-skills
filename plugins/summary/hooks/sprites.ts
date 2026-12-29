@@ -1,5 +1,5 @@
 import type { AgentRow } from "../types";
-import { C, PANE_BG, rgb } from "./theme";
+import { C, colorOf, type Paint, rgb } from "./theme";
 
 // A sprite is drawn in half blocks, two pixels a cell, so a pixel is about
 // square: SPRITE_COLUMNS cells wide and SPRITE_ROWS cells high.
@@ -23,22 +23,22 @@ const EYE = "#1e1e2e";
 
 // what a pixel's letter paints, for every critter and prop; "b" is the
 // critter's own color and "." shows the pane
-const INK: Record<string, string> = {
-	d: C.surface1,
+const INK: Record<string, Paint> = {
+	d: "surface1",
 	e: EYE,
 	l: ROSE,
-	w: C.text,
-	p: C.pink,
-	o: C.peach,
-	c: C.sky,
-	y: C.yellow,
-	g: C.overlay,
+	w: "text",
+	p: "pink",
+	o: "peach",
+	c: "sky",
+	y: "yellow",
+	g: "overlay",
 	n: BROWN,
-	r: C.red,
-	u: C.blue,
-	t: C.green,
+	r: "red",
+	u: "blue",
+	t: "green",
 	// the white of an eye, which its lid covers when shut
-	s: C.text,
+	s: "text",
 	// the lion's mane and crown
 	m: "#9a4f16",
 	k: "#fff1a8",
@@ -57,11 +57,30 @@ type Critter = {
 	legs: [string, string];
 };
 
+// A critter as written down: its color and coats by the theme's names, read
+// from the theme as they are asked for.
+const critter = ({
+	color,
+	coats,
+	...rest
+}: Omit<Critter, "color" | "coats"> & {
+	color: Paint;
+	coats: Paint[];
+}): Critter => ({
+	...rest,
+	get color() {
+		return colorOf(color);
+	},
+	get coats() {
+		return coats.map(colorOf);
+	},
+});
+
 export const CRITTERS: Critter[] = [
-	{
+	critter({
 		name: "cat",
-		color: C.mauve,
-		coats: [BROWN, C.green, C.sky, C.yellow, C.red, C.peach],
+		color: "mauve",
+		coats: [BROWN, "green", "sky", "yellow", "red", "peach"],
 		body: [
 			"b......b",
 			"bp....pb",
@@ -71,11 +90,11 @@ export const CRITTERS: Critter[] = [
 			".bllllb.",
 		],
 		legs: [".b.bb.b.", "..b..b.."],
-	},
-	{
+	}),
+	critter({
 		name: "robot",
-		color: C.sky,
-		coats: [C.peach, ROSE, C.mauve, C.blue, C.red, BROWN],
+		color: "sky",
+		coats: ["peach", ROSE, "mauve", "blue", "red", BROWN],
 		body: [
 			"...yy...",
 			"gbbbbbbg",
@@ -85,11 +104,11 @@ export const CRITTERS: Critter[] = [
 			".bbbbbb.",
 		],
 		legs: [".bb..bb.", "..b..b.."],
-	},
-	{
+	}),
+	critter({
 		name: "frog",
-		color: C.green,
-		coats: [C.red, C.yellow, C.blue, C.peach, C.sky, C.mauve],
+		color: "green",
+		coats: ["red", "yellow", "blue", "peach", "sky", "mauve"],
 		body: [
 			".bb..bb.",
 			"bsebbesb",
@@ -99,11 +118,11 @@ export const CRITTERS: Critter[] = [
 			".bllllb.",
 		],
 		legs: ["bb.bb.bb", ".bb..bb."],
-	},
-	{
+	}),
+	critter({
 		name: "fox",
-		color: C.peach,
-		coats: [C.sky, C.mauve, C.red, C.green, C.yellow, C.blue],
+		color: "peach",
+		coats: ["sky", "mauve", "red", "green", "yellow", "blue"],
 		body: [
 			"b......b",
 			"bbb..bbb",
@@ -113,11 +132,11 @@ export const CRITTERS: Critter[] = [
 			"..lddl..",
 		],
 		legs: ["..b..b..", ".b....b."],
-	},
-	{
+	}),
+	critter({
 		name: "octopus",
-		color: C.red,
-		coats: [C.green, C.blue, C.peach, C.mauve, C.sky, C.yellow],
+		color: "red",
+		coats: ["green", "blue", "peach", "mauve", "sky", "yellow"],
 		body: [
 			"..bbbb..",
 			".bbbbbb.",
@@ -127,11 +146,11 @@ export const CRITTERS: Critter[] = [
 			"b.b..b.b",
 		],
 		legs: ["b.b..b.b", ".b.bb.b."],
-	},
-	{
+	}),
+	critter({
 		name: "chick",
-		color: C.yellow,
-		coats: [C.blue, C.red, ROSE, BROWN, C.mauve, C.sky],
+		color: "yellow",
+		coats: ["blue", "red", ROSE, BROWN, "mauve", "sky"],
 		body: [
 			"...b....",
 			"..bbbb..",
@@ -141,11 +160,11 @@ export const CRITTERS: Critter[] = [
 			".bbbbbb.",
 		],
 		legs: ["..o..o..", ".o....o."],
-	},
-	{
+	}),
+	critter({
 		name: "penguin",
-		color: C.blue,
-		coats: [C.yellow, C.red, BROWN, C.sky, C.green, C.mauve],
+		color: "blue",
+		coats: ["yellow", "red", BROWN, "sky", "green", "mauve"],
 		body: [
 			"..bbbb..",
 			".bbbbbb.",
@@ -155,11 +174,11 @@ export const CRITTERS: Critter[] = [
 			"b.wwww.b",
 		],
 		legs: ["..oo.oo.", ".oo.oo.."],
-	},
-	{
+	}),
+	critter({
 		name: "bunny",
 		color: ROSE,
-		coats: [C.mauve, C.peach, C.green, C.red, BROWN, C.sky],
+		coats: ["mauve", "peach", "green", "red", BROWN, "sky"],
 		body: [
 			".bb..bb.",
 			".bp..pb.",
@@ -169,11 +188,11 @@ export const CRITTERS: Critter[] = [
 			"bbbppbbb",
 		],
 		legs: [".bb..bb.", "..b..b.."],
-	},
-	{
+	}),
+	critter({
 		name: "ghost",
-		color: C.lavender,
-		coats: [ROSE, BROWN, C.green, C.red, C.peach, C.sky],
+		color: "lavender",
+		coats: [ROSE, BROWN, "green", "red", "peach", "sky"],
 		body: [
 			"..bbbb..",
 			".bbbbbb.",
@@ -183,11 +202,11 @@ export const CRITTERS: Critter[] = [
 			"bbbbbbbb",
 		],
 		legs: ["b.bb.bb.", ".bb.bb.b"],
-	},
-	{
+	}),
+	critter({
 		name: "bear",
 		color: BROWN,
-		coats: [C.mauve, C.sky, C.yellow, C.red, C.blue, C.green],
+		coats: ["mauve", "sky", "yellow", "red", "blue", "green"],
 		body: [
 			"bb....bb",
 			"blbbbblb",
@@ -197,7 +216,7 @@ export const CRITTERS: Critter[] = [
 			".bllllb.",
 		],
 		legs: [".bb..bb.", "..b..b.."],
-	},
+	}),
 ];
 
 // A look is a critter and what it wears: critter + CRITTERS.length * coat,
@@ -479,7 +498,12 @@ const haloAt = (x: number, y: number, glow: number) => {
 	if (far >= 1) {
 		return undefined;
 	}
-	return mix(PANE_BG, GOLD, (1 - far) * glow);
+	return mix(C.bg, GOLD, (1 - far) * glow);
+};
+
+const inkOf = (letter: string) => {
+	const paint = INK[letter];
+	return paint === undefined ? undefined : colorOf(paint);
 };
 
 // The sprite's pixels at t, each a color or undefined for the pane's own.
@@ -506,7 +530,7 @@ export const spritePixels = (look: number, mood: Mood, t: number) => {
 							? body
 							: ink === "e" && isShut
 								? lid
-								: INK[ink];
+								: inkOf(ink);
 				}
 			}
 		}

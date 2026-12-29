@@ -1,4 +1,10 @@
 import type { PullRequest, SkillRun } from "../types";
+import {
+	DEFAULT_THEME,
+	type Palette,
+	THEMES,
+	type ThemeName,
+} from "./palettes";
 
 export const PANE = "summary";
 
@@ -12,84 +18,91 @@ export const SPARK = "▁▂▃▄▅▆▇█";
 // rows the bars of the turns stand on
 export const SPARK_ROWS = 3;
 
-// the pane's fill, which the theme sets: themes/summary-dark.json paints it
-// as composerSidebarBackground. The rain can't read the theme and paints
-// this under every cell, so keep the two the same
-export const PANE_BG = "#11111b";
+export type ColorName = keyof Palette;
 
-export const C = {
-	text: "#cdd6f4",
-	subtext: "#bac2de",
-	overlay: "#9399b2",
-	surface2: "#585b70",
-	surface1: "#45475a",
-	surface0: "#313244",
-	mauve: "#cba6f7",
-	pink: "#f5c2e7",
-	lavender: "#b4befe",
-	blue: "#89b4fa",
-	sky: "#89dceb",
-	teal: "#94e2d5",
-	green: "#a6e3a1",
-	yellow: "#f9e2af",
-	peach: "#fab387",
-	red: "#f38ba8",
+// The colors drawn now: the theme's, which wear() copies in. C.bg is the
+// pane's fill, which the pane asks for as it opens and the rain paints under
+// every cell. Read a color as it is drawn: one copied into a table as the file
+// loads would stay the default theme's.
+export const C: Palette = { ...THEMES[DEFAULT_THEME].colors };
+
+let worn: ThemeName = DEFAULT_THEME;
+
+export const wear = (name: ThemeName) => {
+	if (name !== worn) {
+		Object.assign(C, THEMES[name].colors);
+		worn = name;
+	}
 };
+
+// a color by the name the theme has for it, or one that stays in every theme
+export type Paint = ColorName | `#${string}`;
+
+export const colorOf = (paint: Paint) =>
+	paint.startsWith("#") ? paint : C[paint as ColorName];
+
+// a table's row, its color read as it is asked for, so it follows the theme
+export const tinted = <T extends object>(row: T, paint: Paint) => ({
+	...row,
+	get color() {
+		return colorOf(paint);
+	},
+});
 
 export const SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
 
-export const GLOW = [
-	C.mauve,
-	C.pink,
-	C.lavender,
-	C.blue,
-	C.sky,
-	C.blue,
-	C.lavender,
-	C.pink,
+export const GLOW: ColorName[] = [
+	"mauve",
+	"pink",
+	"lavender",
+	"blue",
+	"sky",
+	"blue",
+	"lavender",
+	"pink",
 ];
 
-// head first; a drop's trail always ends on the last color
 export const rgb = (hex: string) => Number.parseInt(hex.slice(1), 16);
 
 export const RUN: Record<
 	NonNullable<SkillRun["result"]>,
 	{ icon: string; color: string }
 > = {
-	done: { icon: "✓", color: C.green },
-	failed: { icon: "✗", color: C.red },
-	aborted: { icon: "■", color: C.overlay },
+	done: tinted({ icon: "✓" }, "green"),
+	failed: tinted({ icon: "✗" }, "red"),
+	aborted: tinted({ icon: "■" }, "overlay"),
 };
 
 export const REVIEW: Record<
 	PullRequest["review"],
 	{ text: string; color: string }
 > = {
-	approved: { text: "✅ approved", color: C.green },
-	changes: { text: "❌ changes requested", color: C.red },
-	pending: { text: "👀 review required", color: C.yellow },
+	approved: tinted({ text: "✅ approved" }, "green"),
+	changes: tinted({ text: "❌ changes requested" }, "red"),
+	pending: tinted({ text: "👀 review required" }, "yellow"),
 };
 
 export const CHECKS: Record<
 	NonNullable<PullRequest["ci"]>,
 	{ text: string; color: string }
 > = {
-	success: { text: "CI ✔", color: C.green },
-	failure: { text: "CI ✗ failed", color: C.red },
-	pending: { text: "CI ⋯ running", color: C.yellow },
+	success: tinted({ text: "CI ✔" }, "green"),
+	failure: tinted({ text: "CI ✗ failed" }, "red"),
+	pending: tinted({ text: "CI ⋯ running" }, "yellow"),
 };
 
 // the model families by size, each in a color of its own
-const MODELS: Record<string, string> = {
-	fable: C.mauve,
-	opus: C.peach,
-	sonnet: C.blue,
-	haiku: C.teal,
+const MODELS: Record<string, ColorName> = {
+	fable: "mauve",
+	opus: "peach",
+	sonnet: "blue",
+	haiku: "teal",
 };
 
 export const familyOf = (model: string) => model.split("-")[0] ?? "";
 
-export const modelColor = (model: string) => MODELS[familyOf(model)] ?? C.blue;
+export const modelColor = (model: string) =>
+	C[MODELS[familyOf(model)] ?? "blue"];
 
 // biggest first, those not known last
 export const byFamily = (a: string, b: string) => {

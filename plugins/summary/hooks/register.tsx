@@ -36,6 +36,7 @@ import {
 	HISTORY_ROWS,
 	listed,
 } from "./history";
+import { isTheme, THEMES, type ThemeName, themeOf } from "./palettes";
 import { type Area, type Cards, paneView, type ScrollBox } from "./pane";
 import { readPullRequest } from "./pr";
 import {
@@ -60,7 +61,7 @@ import {
 	sync,
 	TURN_END,
 } from "./status";
-import { KEPT, PANE, RECENT_SHOWN, SHOWN } from "./theme";
+import { C, KEPT, PANE, RECENT_SHOWN, SHOWN, wear } from "./theme";
 
 const agents = atom({ plugin: "summary", key: "agents" } as const, []);
 
@@ -134,6 +135,13 @@ const mcp = atom({ plugin: "summary", key: "mcp" } as const, []);
 
 // rtk's token savings, null while rtk is missing or its output unreadable
 const rtk = atom({ plugin: "summary", key: "rtk" } as const, null);
+
+// The theme the pane wears, a name in THEMES. The store keeps it for the
+// sessions to come under THEME_KEY; this holds it for the session, so a write
+// draws the pane again.
+const theme = atom({ plugin: "summary", key: "theme" } as const, "mocha");
+
+const THEME_KEY = "theme";
 
 const TURNS_MAX = 200;
 
@@ -858,6 +866,48 @@ const syncChord = async ($: EngineInterface) => {
 	return key;
 };
 
+// The pane is opened with its fill: the theme's, as C holds it now. An open
+// of one already open sets its fill anew and leaves it where it is.
+const openPane = ($: EngineInterface) =>
+	$.ui.open({
+		id: PANE,
+		title: "summary",
+		columns: 60,
+		backgroundColor: C.bg,
+	});
+
+// the themes a line each, the one worn marked
+const themeList = (worn: ThemeName) =>
+	[
+		`Themes of the summary pane · /${PANE} theme <name> wears one:`,
+		...Object.entries(THEMES).map(
+			([name, { title }]) =>
+				`${name === worn ? "●" : " "} ${name.padEnd(11)} ${title}`,
+		),
+	].join("\n");
+
+// `/summary theme`: the list. With a name, the pane wears that theme from now
+// on, in this session and those to come.
+const pickTheme = async ($: EngineInterface, name: string) => {
+	const worn = themeOf(await read($, theme));
+	if (name === "") {
+		return themeList(worn);
+	}
+	if (!isTheme(name)) {
+		return `No theme "${name}".\n${themeList(worn)}`;
+	}
+	wear(name);
+	if (name !== worn) {
+		await update($, theme, () => name);
+	}
+	// kept for the next session; this one wears it either way
+	await $.store.set(THEME_KEY, name).catch(() => undefined);
+	if ((await $.ui.panes()).some((p) => p.id === PANE)) {
+		await openPane($);
+	}
+	return `summary theme: ${name} (${THEMES[name].title})`;
+};
+
 // Shown: close. Open behind another pane's tab: the engine only retitles an
 // open id, while a newly opened pane becomes the shown tab, so reopen it.
 const toggle = async ($: EngineInterface, root: string | undefined) => {
@@ -870,7 +920,7 @@ const toggle = async ($: EngineInterface, root: string | undefined) => {
 	if (pane !== undefined) {
 		await $.ui.close({ id: PANE });
 	}
-	await $.ui.open({ id: PANE, title: "summary", columns: 60 });
+	await openPane($);
 	await setShown($, true);
 	await syncChord($);
 	await refreshGit($, root);
@@ -883,6 +933,7 @@ const usage = (key: string, tabKeys: string, hide: string) =>
 	[
 		`/${PANE}  open or close the summary pane${key === "" ? "" : ` (${key})`}`,
 		`/panes  hide or show every mod pane at once${hide === "" ? "" : ` (${hide})`}`,
+		`/${PANE} theme [name]  list the color themes, or wear one`,
 		`/${PANE} help  this help`,
 		...(tabKeys === "" ? [] : [`${tabKeys}  previous/next pane tab`]),
 		...(key !== "" && tabKeys !== "" && hide !== ""
@@ -962,6 +1013,12 @@ export const register: Register = (on) => {
 	let cards: Cards = { fromEnd: 0, rows: 0, perRow: 1 };
 
 	on("session.start", async ($, e, next) => {
+		// the theme picked in an earlier session, before the pane opens in it
+		const kept = themeOf(await $.store.get(THEME_KEY).catch(() => undefined));
+		if ((await read($, theme)) !== kept) {
+			await update($, theme, () => kept);
+		}
+		wear(kept);
 		const key = await syncChord($);
 		const top = await $.process
 			.run(["git", "rev-parse", "--show-toplevel"], { timeoutMs: 5_000 })
@@ -973,7 +1030,7 @@ export const register: Register = (on) => {
 		if (e.isInteractive && !(await read($, autoOpened))) {
 			await update($, autoOpened, () => true);
 			if (!(await isSideAgent($))) {
-				await $.ui.open({ id: PANE, title: "summary", columns: 60 });
+				await openPane($);
 			}
 		}
 		await setShown($, await isPaneShown($));
@@ -1114,8 +1171,8 @@ export const register: Register = (on) => {
 
 		await $.command.register({
 			name: PANE,
-			description: `Open or close the summary pane${key === "" ? "" : ` (${key})`} · help: usage`,
-			argumentHint: "[help]",
+			description: `Open or close the summary pane${key === "" ? "" : ` (${key})`} · help: usage · theme: colors`,
+			argumentHint: "[help | theme [name]]",
 			immediate: true,
 		});
 
@@ -1408,7 +1465,11 @@ export const register: Register = (on) => {
 	}).catch((_, e, next) => next(e));
 
 	on("command.run", { command: PANE }, async ($, e) => {
-		if (e.args.trim() === "help") {
+		const [verb = "", name = ""] = e.args.trim().split(/\s+/);
+		if (verb === "theme") {
+			return { text: await pickTheme($, name) };
+		}
+		if (verb === "help") {
 			return {
 				text: usage(
 					await syncChord($),
@@ -1524,6 +1585,8 @@ export const register: Register = (on) => {
 
 	on("ui.render", { component: "Pane", requestId: PANE }, async ($, e) => {
 		paneTop = e.props.scroll.offset;
+		// read here, so a theme picked draws the pane again in its colors
+		wear(themeOf(await read($, theme)));
 		const view = paneView({
 			e,
 			els: $.ui.resolve(e),

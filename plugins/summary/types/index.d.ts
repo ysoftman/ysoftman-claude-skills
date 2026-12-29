@@ -194,6 +194,9 @@ declare module "claude-code" {
 			};
 			mcp: McpServer[];
 			rtk: RtkState;
+			// the theme the pane wears, a name in the mod's THEMES; one stored
+			// before the pane had themes holds none, which is the default's
+			theme: string;
 		};
 	}
 }
