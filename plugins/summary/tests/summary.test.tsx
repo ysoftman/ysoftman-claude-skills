@@ -1349,8 +1349,8 @@ test("git shows the branch, what is uncommitted and the commits not pushed", asy
 	expect(
 		await shows(/^git +main → origin\/main · 1 uncommitted · ↑1 ↓0$/),
 	).toBe(true);
-	expect(await shows(/^↑ 8908b32 +2m add matrix rain$/)).toBe(true);
-	expect(await shows(/^✓ 4f888fe +10m update skill$/)).toBe(true);
+	expect(await shows(/^↑ 8908b32 add matrix rain {2}2m ago$/)).toBe(true);
+	expect(await shows(/^✓ 4f888fe update skill {2}10m ago$/)).toBe(true);
 
 	// pushed from another terminal: the pane catches up on its own
 	git.status = "## main...origin/main\n";
@@ -1386,8 +1386,10 @@ test("a control character in a commit subject is left out, the pane still drawin
 		"",
 	].join("\n");
 	await $.command.run({ command: "summary", args: "" } as never);
-	expect(await shows(/^✓ 3f2a9c1 +2m bump the chart \(#12\)$/)).toBe(true);
-	expect(await shows(/^✓ 8908b32 +10m red fix$/)).toBe(true);
+	expect(await shows(/^✓ 3f2a9c1 bump the chart \(#12\) {2}2m ago$/)).toBe(
+		true,
+	);
+	expect(await shows(/^✓ 8908b32 red fix {2}10m ago$/)).toBe(true);
 	expect(await shows(/^recents$/)).toBe(true);
 	expect(await shows(/^turn time$/)).toBe(true);
 });
@@ -2026,4 +2028,27 @@ test("recents scrolls through ten items by its arrows and the wheel, the pane pa
 	expect(moves).toHaveLength(0);
 	await wheel($, top);
 	expect(moves).toHaveLength(1);
+});
+
+test("a commit subject too long for its row is cut, the time after it kept", async ($, on) => {
+	const { git } = await setup($, on);
+	git.status = "## main...origin/main\n";
+	git.log = `8908b32\t880\t${"커밋 제목 ".repeat(20).trim()}\n`;
+	await $.command.run({ command: "summary", args: "" } as never);
+	for (const surface of ["terminal", "desktop"] as const) {
+		for (const bodyColumns of [40, 60, 100]) {
+			const ui = await $.ui.mount({
+				plugin: "summary",
+				surface,
+				...PANE,
+				props: { ...PANE.props, bodyColumns },
+			});
+			const row = await ui.find({ type: "Text", text: /^✓ 8908b32/ });
+			await ui.unmount();
+			expect(row?.text).toMatch(/^✓ 8908b32 커밋 .*… {2}2m ago$/);
+			// a wide character may leave the last cell
+			expect(cells(row?.text ?? "")).toBeLessThanOrEqual(bodyColumns - 2);
+			expect(cells(row?.text ?? "")).toBeGreaterThanOrEqual(bodyColumns - 3);
+		}
+	}
 });

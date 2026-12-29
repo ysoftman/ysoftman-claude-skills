@@ -566,22 +566,30 @@ export const paneView = ({
 				{git.commits.length === 0 && (
 					<Text color={C.overlay}>no commit yet</Text>
 				)}
-				{commitsShown.map((c, i) => (
-					<Text wrap="truncate-end">
-						{git.upstream === undefined ? (
-							<Text color={C.overlay}>·</Text>
-						) : gitFrom + i < git.ahead ? (
-							<Text color={C.yellow}>↑</Text>
-						) : (
-							<Text color={C.green}>✓</Text>
-						)}{" "}
-						<Text color={C.overlay}>{c.hash}</Text>{" "}
-						<Text color={C.overlay}>{ago(t - c.at).padStart(3)}</Text>{" "}
-						<Text color={gitFrom + i < git.ahead ? C.text : C.subtext}>
-							{c.subject}
+				{commitsShown.map((c, i) => {
+					const isAhead = gitFrom + i < git.ahead;
+					const age = `${ago(t - c.at)} ago`;
+					// the mark, the hash and the gap before the time stay: the
+					// subject gives way
+					const room = inner - 2 - cells(c.hash) - 1 - 2 - cells(age);
+					return (
+						<Text wrap="truncate-end">
+							{git.upstream === undefined ? (
+								<Text color={C.overlay}>·</Text>
+							) : isAhead ? (
+								<Text color={C.yellow}>↑</Text>
+							) : (
+								<Text color={C.green}>✓</Text>
+							)}{" "}
+							<Text color={C.overlay}>{c.hash}</Text>{" "}
+							<Text color={isAhead ? C.text : C.subtext}>
+								{fit(c.subject, Math.max(1, room))}
+							</Text>
+							{"  "}
+							<Text color={C.overlay}>{age}</Text>
 						</Text>
-					</Text>
-				))}
+					);
+				})}
 			</Box>
 			<Box flexDirection="column" marginBottom={1} paddingX={1}>
 				{scrollTitle({
