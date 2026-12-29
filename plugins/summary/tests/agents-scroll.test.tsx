@@ -166,14 +166,17 @@ const setup = ($: Engine, on: On, stored: Record<string, unknown> = {}) => {
 	const wheel = (
 		row: number | undefined,
 		by: number,
-		view = { offset: 0, contentRows: TREE },
+		view: { offset: number; contentRows: number; bodyRows?: number } = {
+			offset: 0,
+			contentRows: TREE,
+		},
 	) =>
 		$.ui.scroll({
 			component: "Pane",
 			requestId: "summary",
 			offset: view.offset,
 			by,
-			bodyRows: 40,
+			bodyRows: view.bodyRows ?? 40,
 			contentRows: view.contentRows,
 			origin: { kind: "person" },
 			...(row === undefined ? {} : { pointer: { column: 5, row } }),
@@ -644,6 +647,7 @@ test("the cards stand on the rain and the shortcuts under it, no row of them wid
 test("every list scrolls by its arrows, and by the wheel just where its rows are drawn", async ($, on) => {
 	const { drawn, held, moves, press, set, wheel } = setup($, on);
 	const five = [1, 2, 3, 4, 5];
+	set("agents", crew(8));
 	const gain = { saved: 1, pct: 1, commands: 1 };
 	set(
 		"crons",
@@ -679,12 +683,27 @@ test("every list scrolls by its arrows, and by the wheel just where its rows are
 		git: "git",
 		skills: "skills",
 		mcp: "mcp",
+		agents: "agents",
 	} as const;
 	const at = () => held("scrollAt") as Record<string, number>;
 	const reset = () => set("scrollAt", { crons: 0, mcp: 0 });
 	for (const isFull of [true, false]) {
 		// what stands between the lists there or not, git's line short or long
 		set("rtk", isFull ? { all: gain, project: gain } : null);
+		set(
+			"pr",
+			isFull
+				? {
+						branch: "feature/a-long-branch-name-for-its-title",
+						number: 7,
+						url: "https://github.com/o/r/pull/7",
+						isDraft: false,
+						review: "approved",
+						ci: "success",
+						unresolved: 0,
+					}
+				: null,
+		);
 		set("turns", isFull ? [{ ms: 65_000, ok: true }] : []);
 		set("repo", {
 			branch: isFull ? "feature/a-long-branch-name-for-its-title" : "main",
@@ -715,7 +734,9 @@ test("every list scrolls by its arrows, and by the wheel just where its rows are
 						text(box).startsWith(title),
 					)?.[1];
 					if (name !== undefined) {
-						const first = row + rowsOf(kids(box)[0] ?? {});
+						// a pull request's rows, above the commits, do not scroll
+						const pull = name === "git" && isFull ? 3 : 0;
+						const first = row + rowsOf(kids(box)[0] ?? {}) + pull;
 						const end = row + rowsOf(box) - 1;
 						expected[name] = Array.from(
 							{ length: end - first },
@@ -727,19 +748,30 @@ test("every list scrolls by its arrows, and by the wheel just where its rows are
 				expect(Object.keys(expected)).toEqual(
 					Object.values(boxes).filter((b) => isFull || b !== "mcp"),
 				);
-				const found: Record<string, number[]> = {};
-				for (let r = 0; r < row; r++) {
-					reset();
-					await wheel(r, 1, { offset: 0, contentRows: row });
-					for (const name of Object.keys(expected)) {
-						if ((at()[name] ?? 0) === 1) {
-							found[name] = [...(found[name] ?? []), r];
+				// a tree the pane's window cuts, and one with blank rows to fill it,
+				// which come under the last of the lists
+				for (const view of [
+					{ offset: 0, contentRows: row, bodyRows: row - 1 },
+					{ offset: 0, contentRows: row, bodyRows: row },
+					{ offset: 0, contentRows: row + 25, bodyRows: row + 25 },
+				]) {
+					const found: Record<string, number[]> = {};
+					for (let r = 0; r < view.contentRows; r++) {
+						reset();
+						await wheel(r, 1, view);
+						for (const name of Object.keys(expected)) {
+							if ((at()[name] ?? 0) === 1) {
+								found[name] = [...(found[name] ?? []), r];
+							}
 						}
 					}
+					expect(found).toEqual(expected);
 				}
-				expect(found).toEqual(expected);
 
 				for (const [name, rows] of Object.entries(expected)) {
+					if (name === "agents") {
+						continue;
+					}
 					reset();
 					for (const [key, place] of [
 						["down", 1],

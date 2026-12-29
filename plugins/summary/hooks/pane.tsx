@@ -22,7 +22,9 @@ import {
 	arrows,
 	clampScroll,
 	fit,
+	HISTORY_ROWS,
 	historyBox,
+	listed,
 	MARK,
 	pinnedRows,
 	scrollTitle,
@@ -81,7 +83,8 @@ export type PaneValues = {
 	scrolls: Partial<Record<ScrollBox, number>>;
 	onBoxScroll: (box: ScrollBox, by: number) => unknown;
 	// where their rows stand in the tree as drawn, for the wheel
-	onAreas: (areas: Area[]) => unknown;
+	// and how many rows the tree has without the blank ones that fill the pane
+	onAreas: (areas: Area[], drawnRows: number) => unknown;
 	agentsAt: number;
 	// by lines of `perRow` cards
 	onAgentsScroll: (by: number, perRow: number) => unknown;
@@ -95,15 +98,15 @@ export type PaneValues = {
 export type ScrollBox = "crons" | "recents" | "git" | "skills" | "mcp";
 
 // A box's rows in the tree: their first one, from the tree's top or its end,
-// whichever the rows between are known to.
+// whichever the rows between are known to. The end leaves out the blank rows
+// that fill the pane.
 export type Area = { box: ScrollBox; rows: number } & (
 	| { top: number }
 	| { fromEnd: number }
 );
 
-// Where the agents' cards stand: their first row counted from the tree's end,
-// the rows they take and the cards a line has. From the
-// end, as the boxes above vary more than the rain and the shortcuts below.
+// Where the agents' cards stand: their first row counted from the tree's end
+// as an Area's, the rows they take and the cards a line has.
 export type Cards = { fromEnd: number; rows: number; perRow: number };
 
 // the cells between two shortcuts
@@ -198,6 +201,10 @@ export const paneView = ({
 	if ("Raster" in els) {
 		rain.columns = width;
 	}
+	// docked, the pane fills its height so the rain sits on the bottom edge;
+	// inline, the frame fits the tree and would grow to bodyRows instead
+	const floor =
+		e.props.placement === "dock" ? e.props.scroll.bodyRows : undefined;
 	const skill = runs.findLast(isOpenRun);
 	const agentsRunning = list.filter((a) => a.status === "running").length;
 	// what keeps Claude busy, one mark each, in the colors of their boxes
@@ -342,9 +349,10 @@ export const paneView = ({
 		keyRows.length +
 		setupRows.length;
 	onCards({ fromEnd: cardsFromEnd, rows: cards, perRow });
-	// The boxes under the commit list are counted from the end up, each its
-	// title, its rows and a blank one: a pull request's link above the commits
-	// may wrap, so nothing below it is known from the top.
+	// The boxes from the commit list down are counted from the end up, each its
+	// title, its rows and a blank one: how the surface wraps a pull request's
+	// link above the commits is a guess, which only a pane with rows to fill
+	// needs.
 	const mcpRows = Math.min(SHOWN, servers.length);
 	const mcpFromEnd =
 		cardsFromEnd +
@@ -357,21 +365,34 @@ export const paneView = ({
 	const skillsFromEnd =
 		(servers.length === 0 ? mcpFromEnd - 1 : mcpFromEnd + 1) + 1 + skillsRows;
 	const gitRows = Math.max(1, commitsShown.length);
+	const gitFromEnd = skillsFromEnd + 1 + 1 + gitRows;
 	// The commands list's first row in the tree, for the wheel: the header and
 	// the rule a row each, then each section above the list with its title and
 	// the blank row under it: scheduled (a row a cron) and recents (a row an
-	// item), then the commands title and the
-	// rows of the background work it holds above the list.
+	// item), then the commands title
+	// and the rows of the background work it holds above the list.
 	const recentsTop = 2 + (scheduled.length > 0 ? 2 + cronsShown.length : 0) + 1;
 	const recentsRows = Math.max(1, workShown.length);
-	onAreas([
-		{ box: "crons", top: 3, rows: cronsShown.length },
-		{ box: "recents", top: recentsTop, rows: recentsRows },
-		{ box: "git", fromEnd: skillsFromEnd + 1 + 1 + gitRows, rows: gitRows },
-		{ box: "skills", fromEnd: skillsFromEnd, rows: skillsRows },
-		{ box: "mcp", fromEnd: mcpFromEnd, rows: mcpRows },
-	]);
-	onHistoryTop(recentsTop + recentsRows + 1 + 1 + pinnedRows(background));
+	const historyTop = recentsTop + recentsRows + 1 + 1 + pinnedRows(background);
+	onHistoryTop(historyTop);
+	const listRows = Math.min(HISTORY_ROWS, listed(commands, background).length);
+	const linkRows = Math.ceil(cells(pull?.url ?? "") / (inner - 2));
+	onAreas(
+		[
+			{ box: "crons", top: 3, rows: cronsShown.length },
+			{ box: "recents", top: recentsTop, rows: recentsRows },
+			{ box: "git", fromEnd: gitFromEnd, rows: gitRows },
+			{ box: "skills", fromEnd: skillsFromEnd, rows: skillsRows },
+			{ box: "mcp", fromEnd: mcpFromEnd, rows: mcpRows },
+		],
+		historyTop +
+			// a line says so when there is no command at all
+			(background.length === 0 ? Math.max(1, listRows) : listRows) +
+			1 +
+			titleRows("git", gitLine, inner, canScrollGit ? ARROWS : 0) +
+			(pull === undefined ? 0 : isMergeable(pull) ? 2 + linkRows : 1) +
+			gitFromEnd,
+	);
 	// a section's title row, ruled to the pane's edge
 	const title = (name: string, color: string, note?: string) =>
 		sectionTitle({
@@ -383,7 +404,11 @@ export const paneView = ({
 		});
 
 	return (
-		<Box flexDirection="column" width={width}>
+		<Box
+			flexDirection="column"
+			width={width}
+			{...(floor === undefined ? {} : { minHeight: floor })}
+		>
 			<Box paddingX={1} justifyContent="space-between">
 				<Box gap={2}>
 					<Text bold color={glow}>
@@ -676,7 +701,7 @@ export const paneView = ({
 					</Text>
 				)}
 			</Box>
-			{/* the agents stand on the rain, the main one always there */}
+			{/* the main one always there */}
 			{agentsBox({
 				els,
 				t,
@@ -685,6 +710,8 @@ export const paneView = ({
 				offset: agentsAt,
 				onScroll: (by) => onAgentsScroll(by, perRow),
 			})}
+			{/* the rain and the shortcuts stand on the bottom edge */}
+			<Box flexGrow={1} />
 			{"Raster" in els && (
 				<els.Raster
 					key={RAIN}

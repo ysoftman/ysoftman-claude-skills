@@ -941,6 +941,8 @@ export const register: Register = (on) => {
 	let historyTop: number | undefined;
 	// the lists' rows in the tree as the pane last drew it
 	let areas: Area[] = [];
+	// the rows it drew without the blank ones that fill the pane
+	let drawnRows = 0;
 	// the agents' cards in the tree as the pane last drew it
 	let cards: Cards = { fromEnd: 0, rows: 0, perRow: 1 };
 
@@ -1449,7 +1451,10 @@ export const register: Register = (on) => {
 			const last = Math.max(0, e.contentRows - e.bodyRows);
 			const top = e.offset > 0 && e.offset < last ? e.offset - e.by : paneTop;
 			const row = top + e.pointer.row;
-			const cardsTop = e.contentRows - cards.fromEnd;
+			// where the tree ends but for the blank rows above the rain, of which
+			// one with rows to scroll has none
+			const end = e.contentRows > e.bodyRows ? e.contentRows : drawnRows;
+			const cardsTop = end - cards.fromEnd;
 			if (row >= cardsTop && row < cardsTop + cards.rows) {
 				// a line however many rows the ticks add up to: it is a card high
 				return (await scrollAgents($, cards.perRow, Math.sign(e.by)))
@@ -1457,7 +1462,7 @@ export const register: Register = (on) => {
 					: next(e);
 			}
 			const area = areas.find((a) => {
-				const first = "top" in a ? a.top : e.contentRows - a.fromEnd;
+				const first = "top" in a ? a.top : end - a.fromEnd;
 				return row >= first && row < first + a.rows;
 			});
 			if (area !== undefined) {
@@ -1524,8 +1529,9 @@ export const register: Register = (on) => {
 			onHistoryScroll: (by) => scrollHistory($, by),
 			scrolls: await read($, scrollAt),
 			onBoxScroll: (box, by) => scrollBox($, box, by),
-			onAreas: (drawn) => {
+			onAreas: (drawn, rows) => {
 				areas = drawn;
+				drawnRows = rows;
 			},
 			agentsAt: (await read($, scrollAt)).agents ?? 0,
 			onAgentsScroll: (by, perRow) => scrollAgents($, perRow, by),
