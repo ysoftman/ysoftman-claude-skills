@@ -741,7 +741,8 @@ export const paneView = ({
 				{spark.length === 0 ? (
 					<Text color={C.overlay}>no turn yet</Text>
 				) : (
-					<Box gap={LEGEND_GAP}>
+					// the names at the pane's edge, the bars growing toward them
+					<Box gap={LEGEND_GAP} justifyContent="space-between">
 						<Box flexDirection="column" flexShrink={0} mono>
 							{sparkRows.map((pieces) => (
 								<Text wrap="truncate-end">

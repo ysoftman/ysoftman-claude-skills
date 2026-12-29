@@ -2118,6 +2118,11 @@ test("turn time colors each turn's bar by its model, the models named beside the
 			type: "Text",
 			text: /^(fable|opus|sonnet|haiku)$/,
 		});
+		// the names stand at the pane's edge, however few the bars
+		const [row] = (await ui.findAll({ type: "Box" })).filter(
+			(d) => d.props.justifyContent === "space-between" && /█/.test(d.text),
+		);
+		expect(row?.text).toMatch(/█.*fable.*haiku.*opus.*sonnet$/s);
 		await ui.unmount();
 		const pieces = [
 			["█", C.teal, false],
