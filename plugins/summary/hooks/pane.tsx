@@ -18,12 +18,15 @@ import { agentsBox, cardColumns, cardRows, mainRow } from "./agents";
 import { hhmm, nextFire } from "./cron";
 import { ago, cells, elapsed, kilo, uptime, wrap } from "./format";
 import {
+	ARROWS,
+	arrows,
 	clampScroll,
 	historyBox,
 	MARK,
 	pinnedRows,
 	scrollTitle,
 	sectionTitle,
+	titleRows,
 } from "./history";
 import { isMergeable } from "./pr";
 import type { Rain } from "./rain";
@@ -35,6 +38,7 @@ import {
 	GLOW,
 	modelColor,
 	PANE,
+	RECENT_SHOWN,
 	REVIEW,
 	RUN,
 	SHOWN,
@@ -72,10 +76,11 @@ export type PaneValues = {
 	commands: CommandRun[];
 	historyAt: number;
 	onHistoryScroll: (by: number) => unknown;
-	cronsAt: number;
-	onCronsScroll: (by: number) => unknown;
-	mcpAt: number;
-	onMcpScroll: (by: number) => unknown;
+	// how far each box is scrolled down
+	scrolls: Partial<Record<ScrollBox, number>>;
+	onBoxScroll: (box: ScrollBox, by: number) => unknown;
+	// where their rows stand in the tree as drawn, for the wheel
+	onAreas: (areas: Area[]) => unknown;
 	agentsAt: number;
 	// by lines of `perRow` cards
 	onAgentsScroll: (by: number, perRow: number) => unknown;
@@ -84,6 +89,16 @@ export type PaneValues = {
 	// the commands list's first row in the tree as drawn, for the wheel
 	onHistoryTop: (row: number) => unknown;
 };
+
+// the boxes of a list each, scrolled alike by their arrows and the wheel
+export type ScrollBox = "crons" | "recents" | "git" | "skills" | "mcp";
+
+// A box's rows in the tree: their first one, from the tree's top or its end,
+// whichever the rows between are known to.
+export type Area = { box: ScrollBox; rows: number } & (
+	| { top: number }
+	| { fromEnd: number }
+);
 
 // Where the agents' cards stand: their first row counted from the tree's end,
 // the rows they take and the cards a line has. From the
@@ -137,10 +152,9 @@ export const paneView = ({
 	commands,
 	historyAt,
 	onHistoryScroll,
-	cronsAt,
-	onCronsScroll,
-	mcpAt,
-	onMcpScroll,
+	scrolls,
+	onBoxScroll,
+	onAreas,
 	agentsAt,
 	onAgentsScroll,
 	onCards,
@@ -165,9 +179,15 @@ export const paneView = ({
 	const oldest = Math.min(...background.flatMap((b) => b.startedAt ?? []));
 	// the crons the last stop reported and the servers called, SHOWN of each
 	// drawn from where its box is scrolled
-	const cronsFrom = clampScroll(cronsAt, scheduled.length, SHOWN);
+	const cronsFrom = clampScroll(scrolls.crons ?? 0, scheduled.length, SHOWN);
 	const cronsShown = scheduled.slice(cronsFrom, cronsFrom + SHOWN);
-	const mcpFrom = clampScroll(mcpAt, servers.length, SHOWN);
+	const mcpFrom = clampScroll(scrolls.mcp ?? 0, servers.length, SHOWN);
+	const gitFrom = clampScroll(scrolls.git ?? 0, git.commits.length, SHOWN);
+	const commitsShown = git.commits.slice(gitFrom, gitFrom + SHOWN);
+	const canScrollGit = git.commits.length > SHOWN;
+	// newest first
+	const runsFrom = clampScroll(scrolls.skills ?? 0, runs.length, SHOWN);
+	const runsShown = [...runs].reverse().slice(runsFrom, runsFrom + SHOWN);
 	const turnStats =
 		marks.length === 0
 			? ""
@@ -241,7 +261,11 @@ export const paneView = ({
 	);
 	// recents's summaries in lines that fit beside the mark, a row each, so the
 	// rows above the commands list are known
-	const workLines = work.map((w) => wrap(w.text ?? "summarizing…", inner - 2));
+	const workFrom = clampScroll(scrolls.recents ?? 0, work.length, RECENT_SHOWN);
+	const workShown = work.slice(workFrom, workFrom + RECENT_SHOWN);
+	const workLines = workShown.map((w) =>
+		wrap(w.text ?? "summarizing…", inner - 2),
+	);
 	// The shortcuts, under the rain: wrapped here, not by the surface, so that
 	// the rows under the agents' cards are known.
 	const shortcut = (key: string, label: string) => ({
@@ -315,31 +339,46 @@ export const paneView = ({
 	const cards = cardRows(crew, inner);
 	// Under the cards: a blank row, the rain, the shortcuts. The desktop has a
 	// Raster too, but one that draws an empty box.
-	onCards({
-		fromEnd:
-			cards +
-			1 +
-			(e.surface === "terminal" ? RAIN_ROWS : 0) +
-			keyRows.length +
-			setupRows.length,
-		rows: cards,
-		perRow,
-	});
+	const cardsFromEnd =
+		cards +
+		1 +
+		(e.surface === "terminal" ? RAIN_ROWS : 0) +
+		keyRows.length +
+		setupRows.length;
+	onCards({ fromEnd: cardsFromEnd, rows: cards, perRow });
+	// The boxes under the commit list are counted from the end up, each its
+	// title, its rows and a blank one: a pull request's link above the commits
+	// may wrap, so nothing below it is known from the top.
+	const mcpRows = Math.min(SHOWN, servers.length);
+	const mcpFromEnd =
+		cardsFromEnd +
+		1 +
+		(titleRows("turn time", turnStats, inner) + 1 + 1) +
+		(gain === null ? 0 : 1 + 2 + 1) +
+		1 +
+		mcpRows;
+	const skillsRows = Math.max(1, runsShown.length);
+	const skillsFromEnd =
+		(servers.length === 0 ? mcpFromEnd - 1 : mcpFromEnd + 1) + 1 + skillsRows;
+	const gitRows = Math.max(1, commitsShown.length);
 	// The commands list's first row in the tree, for the wheel: the header and
 	// the rule a row each, then each section above the list with its title and
 	// the blank row under it: scheduled (a row a cron) and recents (a row a
 	// summary line, one for each item's time), then the commands title and the
 	// rows of the background work it holds above the list.
-	onHistoryTop(
-		2 +
-			(scheduled.length > 0 ? 2 + cronsShown.length : 0) +
-			2 +
-			(work.length === 0
-				? 1
-				: workLines.reduce((n, lines) => n + lines.length + 1, 0)) +
-			1 +
-			pinnedRows(background),
-	);
+	const recentsTop = 2 + (scheduled.length > 0 ? 2 + cronsShown.length : 0) + 1;
+	const recentsRows =
+		work.length === 0
+			? 1
+			: workLines.reduce((n, lines) => n + lines.length + 1, 0);
+	onAreas([
+		{ box: "crons", top: 3, rows: cronsShown.length },
+		{ box: "recents", top: recentsTop, rows: recentsRows },
+		{ box: "git", fromEnd: skillsFromEnd + 1 + 1 + gitRows, rows: gitRows },
+		{ box: "skills", fromEnd: skillsFromEnd, rows: skillsRows },
+		{ box: "mcp", fromEnd: mcpFromEnd, rows: mcpRows },
+	]);
+	onHistoryTop(recentsTop + recentsRows + 1 + 1 + pinnedRows(background));
 	// a section's title row, ruled to the pane's edge
 	const title = (name: string, color: string, note?: string) =>
 		sectionTitle({
@@ -390,7 +429,7 @@ export const paneView = ({
 						at: cronsFrom,
 						rows: SHOWN,
 						count: scheduled.length,
-						onScroll: onCronsScroll,
+						onScroll: (by) => onBoxScroll("crons", by),
 						keyPrefix: "crons",
 					})}
 					{cronsShown.map((c) => {
@@ -410,16 +449,27 @@ export const paneView = ({
 				</Box>
 			)}
 			<Box flexDirection="column" marginBottom={1} paddingX={1}>
-				{title("recents", C.green)}
+				{scrollTitle({
+					els,
+					title: "recents",
+					color: C.green,
+					room: inner,
+					at: workFrom,
+					rows: RECENT_SHOWN,
+					count: work.length,
+					onScroll: (by) => onBoxScroll("recents", by),
+					keyPrefix: "recents",
+				})}
 				{work.length === 0 && (
 					<Text color={C.overlay}>no finished work yet</Text>
 				)}
-				{work.map((w, i) => {
+				{workShown.map((w, i) => {
+					const isNewest = workFrom + i === 0;
 					const line = (text: string) => (
 						<Text
 							wrap="truncate-end"
-							bold={i === 0}
-							color={i > 0 || w.text === undefined ? C.subtext : C.text}
+							bold={isNewest}
+							color={!isNewest || w.text === undefined ? C.subtext : C.text}
 						>
 							{text}
 						</Text>
@@ -463,7 +513,26 @@ export const paneView = ({
 				onScroll: onHistoryScroll,
 			})}
 			<Box flexDirection="column" marginBottom={1} paddingX={1}>
-				{title("git", C.peach, gitLine)}
+				{sectionTitle({
+					els,
+					title: "git",
+					color: C.peach,
+					note: gitLine,
+					room: inner,
+					...(canScrollGit
+						? {
+								endCells: ARROWS,
+								end: arrows({
+									els,
+									at: gitFrom,
+									rows: SHOWN,
+									count: git.commits.length,
+									onScroll: (by) => onBoxScroll("git", by),
+									keyPrefix: "git",
+								}),
+							}
+						: {}),
+				})}
 				{pull !== undefined && (
 					<Text wrap="truncate-end">
 						<Text color={C.lavender}>{`PR #${pull.number}`}</Text>
@@ -485,27 +554,39 @@ export const paneView = ({
 				{git.commits.length === 0 && (
 					<Text color={C.overlay}>no commit yet</Text>
 				)}
-				{git.commits.map((c, i) => (
+				{commitsShown.map((c, i) => (
 					<Text wrap="truncate-end">
 						{git.upstream === undefined ? (
 							<Text color={C.overlay}>·</Text>
-						) : i < git.ahead ? (
+						) : gitFrom + i < git.ahead ? (
 							<Text color={C.yellow}>↑</Text>
 						) : (
 							<Text color={C.green}>✓</Text>
 						)}{" "}
 						<Text color={C.overlay}>{c.hash}</Text>{" "}
 						<Text color={C.overlay}>{ago(t - c.at).padStart(3)}</Text>{" "}
-						<Text color={i < git.ahead ? C.text : C.subtext}>{c.subject}</Text>
+						<Text color={gitFrom + i < git.ahead ? C.text : C.subtext}>
+							{c.subject}
+						</Text>
 					</Text>
 				))}
 			</Box>
 			<Box flexDirection="column" marginBottom={1} paddingX={1}>
-				{title("skills", C.blue)}
+				{scrollTitle({
+					els,
+					title: "skills",
+					color: C.blue,
+					room: inner,
+					at: runsFrom,
+					rows: SHOWN,
+					count: runs.length,
+					onScroll: (by) => onBoxScroll("skills", by),
+					keyPrefix: "skills",
+				})}
 				{runs.length === 0 ? (
 					<Text color={C.overlay}>no skill yet</Text>
 				) : (
-					[...runs].reverse().map((r) => (
+					runsShown.map((r) => (
 						<Text wrap="truncate-end">
 							{r.result === undefined ? (
 								<Text color={C.peach}>{spin}</Text>
@@ -541,7 +622,7 @@ export const paneView = ({
 						at: mcpFrom,
 						rows: SHOWN,
 						count: servers.length,
-						onScroll: onMcpScroll,
+						onScroll: (by) => onBoxScroll("mcp", by),
 						keyPrefix: "mcp",
 					})}
 					{servers.slice(mcpFrom, mcpFrom + SHOWN).map((s) => (

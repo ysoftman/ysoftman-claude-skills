@@ -1096,7 +1096,7 @@ const finishOne = async (
 };
 
 // a wheel tick over the pane body's row `row`, the window at the top of a
-// tree that fits
+// tree taller than any drawn here
 const wheel = ($: Engine, row: number) =>
 	$.ui.scroll({
 		component: "Pane",
@@ -1104,7 +1104,7 @@ const wheel = ($: Engine, row: number) =>
 		offset: 0,
 		by: 1,
 		bodyRows: 40,
-		contentRows: 40,
+		contentRows: 200,
 		origin: { kind: "person" },
 		pointer: { column: 5, row },
 	});
@@ -1250,7 +1250,7 @@ test("recents wraps its summaries itself, a row a line", async ($, on) => {
 				(d) =>
 					d.props?.flexDirection === "column" &&
 					d.props?.paddingX !== undefined &&
-					titlesIn(d)[0] === "recents",
+					/^recents/.test(titlesIn(d)[0] ?? ""),
 			);
 			// the title, then each item's lines and its time
 			const items = (box?.children ?? []).slice(1) as Drawn[];
@@ -1307,7 +1307,7 @@ test("turn time draws the latest turns that fit the pane", async ($, on) => {
 	}
 });
 
-test("skills keeps the latest three runs", async ($, on) => {
+test("skills shows the latest three runs", async ($, on) => {
 	const { shows } = await setup($, on);
 	for (const i of [1, 2, 3, 4, 5]) {
 		await $.prompt.submit({
@@ -1416,10 +1416,12 @@ test("a git line too long for the title's row goes under it, the rule kept", asy
 			expect(
 				await shows(/^git {2}main → origin\/main · 1 uncommitted · ↑1 ↓0$/),
 			).toBe(!isUnder);
-			// under the title the line is a row of its own, the two spaces gone
-			expect(await shows(/^main → origin\/main · 1 uncommitted · ↑1 ↓0$/)).toBe(
-				isUnder,
-			);
+			// under the title the line has rows of its own, wrapped to the pane,
+			// the two spaces gone
+			const texts = (await ui.findAll({ type: "Text" })).map((d) => d.text);
+			for (const row of wrap(line, bodyColumns - 2)) {
+				expect(texts.includes(row)).toBe(isUnder);
+			}
 			await ui.unmount();
 		}
 	}
@@ -1960,4 +1962,64 @@ test("the main agent has a card with no subagent there: at rest, then at what it
 	// the next turn begins with no tool
 	await hint(true);
 	await says(/^(pondering|daydreaming|brewing)\.+ *$/);
+});
+
+test("recents scrolls through ten items by its arrows and the wheel, the pane past either end", async ($, on) => {
+	const { ai, clock, moves } = await setup($, on);
+	for (let i = 1; i <= 12; i++) {
+		ai.text = `work ${i} done`;
+		await finishOne($, clock, `m${i}`);
+	}
+	const view = async (surface: "terminal" | "desktop") => {
+		const ui = await $.ui.mount({ plugin: "summary", surface, ...PANE });
+		const texts = await ui.findAll({ type: "Text", text: /^work \d+ done$/ });
+		const title = await ui.find({ type: "Text", text: /^recents/ });
+		await ui.unmount();
+		return [
+			/\d+-\d+\/\d+/.exec(title?.text ?? "")?.[0],
+			...texts.map((d) => Number(/\d+/.exec(d.text)?.[0])),
+		];
+	};
+	const shows = async (...expected: unknown[]) => {
+		for (const surface of ["terminal", "desktop"] as const) {
+			expect(await view(surface)).toEqual(expected);
+		}
+	};
+	await shows("1-5/10", 12, 11, 10, 9, 8);
+
+	for (const surface of ["terminal", "desktop"] as const) {
+		for (const [key, expected] of [
+			["recents-down", ["2-6/10", 11, 10, 9, 8, 7]],
+			["recents-up", ["1-5/10", 12, 11, 10, 9, 8]],
+		] as const) {
+			const ui = await $.ui.mount({ plugin: "summary", surface, ...PANE });
+			await ui.press({ key });
+			await ui.unmount();
+			await shows(...expected);
+		}
+	}
+
+	// header, rule and title above; five items of two rows
+	const top = 3;
+	const bottom = top + 5 * 2 - 1;
+	for (const row of [top - 1, bottom + 1]) {
+		await wheel($, row);
+	}
+	expect(moves.splice(0)).toHaveLength(2);
+	await wheel($, top);
+	await wheel($, bottom);
+	expect(moves).toHaveLength(0);
+	await shows("3-7/10", 10, 9, 8, 7, 6);
+
+	// what is in view stays as new work comes in
+	ai.text = "work 13 done";
+	await finishOne($, clock, "m13");
+	await shows("4-8/10", 10, 9, 8, 7, 6);
+
+	await wheel($, top);
+	await wheel($, top);
+	await shows("6-10/10", 8, 7, 6, 5, 4);
+	expect(moves).toHaveLength(0);
+	await wheel($, top);
+	expect(moves).toHaveLength(1);
 });

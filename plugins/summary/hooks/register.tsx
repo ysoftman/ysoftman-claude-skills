@@ -36,7 +36,7 @@ import {
 	HISTORY_ROWS,
 	listed,
 } from "./history";
-import { type Cards, paneView } from "./pane";
+import { type Area, type Cards, paneView, type ScrollBox } from "./pane";
 import { readPullRequest } from "./pr";
 import {
 	newRain,
@@ -60,7 +60,7 @@ import {
 	sync,
 	TURN_END,
 } from "./status";
-import { PANE, RECENT_SHOWN, SHOWN } from "./theme";
+import { KEPT, PANE, RECENT_SHOWN, SHOWN } from "./theme";
 
 const agents = atom({ plugin: "summary", key: "agents" } as const, []);
 
@@ -253,7 +253,7 @@ const refreshRepo = async ($: EngineInterface, root: string, head: string) => {
 				root,
 				"log",
 				"-n",
-				String(SHOWN),
+				String(KEPT),
 				"--format=%h%x09%ct%x09%s",
 			],
 			{
@@ -380,25 +380,58 @@ const scrollHistory = async ($: EngineInterface, by: number) => {
 // view changed.
 const scrollShown = async (
 	$: EngineInterface,
-	box: "crons" | "mcp" | "agents",
+	box: ScrollBox | "agents",
 	count: number,
 	by: number,
+	rows = SHOWN,
 ) => {
 	const at = (await read($, scrollAt))[box] ?? 0;
 	// from the row drawn first: the list may have shrunk since
-	const from = clampScroll(at, count, SHOWN);
-	const next = clampScroll(from + by, count, SHOWN);
+	const from = clampScroll(at, count, rows);
+	const next = clampScroll(from + by, count, rows);
 	if (next !== at) {
 		// each field named: a value stored while background work had a box of
 		// its own still carries that box's
-		await update($, scrollAt, ({ crons, mcp, agents }) => ({
-			crons,
-			mcp,
-			...(agents === undefined ? {} : { agents }),
-			[box]: next,
-		}));
+		await update(
+			$,
+			scrollAt,
+			({ crons, mcp, agents, recents, git, skills }) => ({
+				crons,
+				mcp,
+				...(agents === undefined ? {} : { agents }),
+				...(recents === undefined ? {} : { recents }),
+				...(git === undefined ? {} : { git }),
+				...(skills === undefined ? {} : { skills }),
+				[box]: next,
+			}),
+		);
 	}
 	return next !== from;
+};
+
+// a list moved by `by` rows; whether those in view changed
+const scrollBox = async ($: EngineInterface, box: ScrollBox, by: number) => {
+	const counts: Record<ScrollBox, number> = {
+		crons: (await read($, crons)).length,
+		recents: (await read($, recent)).length,
+		git: (await read($, repo)).commits.length,
+		skills: (await read($, skillRuns)).length,
+		mcp: (await read($, mcp)).length,
+	};
+	const rows = box === "recents" ? RECENT_SHOWN : SHOWN;
+	return scrollShown($, box, counts[box], by, rows);
+};
+
+// scrolled down, the rows in view stay as one comes in on top
+const keepView = async ($: EngineInterface, box: "recents" | "skills") => {
+	if (((await read($, scrollAt))[box] ?? 0) > 0) {
+		await scrollBox($, box, 1);
+	}
+};
+
+const addRun = async ($: EngineInterface, run: SkillRun) => {
+	await update($, skillRuns, (l) => [...l, run].slice(-KEPT));
+	await keepView($, "skills");
 };
 
 // the agents' cards moved by `by` lines of `perRow`
@@ -743,7 +776,7 @@ const openAgentRun = async ($: EngineInterface, id: string, skill: string) => {
 		agent: row?.label ?? id.slice(0, 8),
 		agentId: id,
 	};
-	await update($, skillRuns, (l) => [...l, run].slice(-SHOWN));
+	await addRun($, run);
 };
 
 const closeAgentRuns = async (
@@ -777,7 +810,7 @@ const openRun = async (
 		...(effort === undefined ? {} : { effort }),
 		startedAt: await $.clock.now(),
 	};
-	await update($, skillRuns, (l) => [...l, run].slice(-SHOWN));
+	await addRun($, run);
 };
 
 const isPaneShown = async ($: EngineInterface) =>
@@ -906,6 +939,8 @@ export const register: Register = (on) => {
 	let paneTop = 0;
 	// the commands list's first row in the tree as the pane last drew it
 	let historyTop: number | undefined;
+	// the lists' rows in the tree as the pane last drew it
+	let areas: Area[] = [];
 	// the agents' cards in the tree as the pane last drew it
 	let cards: Cards = { fromEnd: 0, rows: 0, perRow: 1 };
 
@@ -1291,11 +1326,9 @@ export const register: Register = (on) => {
 					answer: e.answer.slice(0, 4000),
 				};
 				await update($, recent, (list) =>
-					[item, ...list.filter((w) => w.id !== item.id)].slice(
-						0,
-						RECENT_SHOWN,
-					),
+					[item, ...list.filter((w) => w.id !== item.id)].slice(0, KEPT),
 				);
+				await keepView($, "recents");
 			}
 			if (worked) {
 				await refreshGit($, root);
@@ -1400,7 +1433,7 @@ export const register: Register = (on) => {
 		return closed;
 	}).catch((_, e, next) => next(e));
 
-	// A wheel tick over the command list or the agents' cards, where the pane
+	// A wheel tick over a list or the agents' cards, where the pane
 	// last drew them, scrolls those and keeps the pane window where it is;
 	// anywhere else, or with nothing to scroll, the pane moves. At either end
 	// the cards let it move too: they can fill much of the window, and held
@@ -1423,6 +1456,17 @@ export const register: Register = (on) => {
 					? {}
 					: next(e);
 			}
+			const area = areas.find((a) => {
+				const first = "top" in a ? a.top : e.contentRows - a.fromEnd;
+				return row >= first && row < first + a.rows;
+			});
+			if (area !== undefined) {
+				// finished work is some rows high: an item a tick. At either end the
+				// pane moves.
+				const by = area.box === "recents" ? Math.sign(e.by) : e.by;
+				return (await scrollBox($, area.box, by)) ? {} : next(e);
+			}
+
 			if (
 				historyTop === undefined ||
 				row < historyTop ||
@@ -1480,12 +1524,11 @@ export const register: Register = (on) => {
 			commands: await read($, commands),
 			historyAt: await read($, historyAt),
 			onHistoryScroll: (by) => scrollHistory($, by),
-			cronsAt: (await read($, scrollAt)).crons,
-			onCronsScroll: async (by) =>
-				scrollShown($, "crons", (await read($, crons)).length, by),
-			mcpAt: (await read($, scrollAt)).mcp,
-			onMcpScroll: async (by) =>
-				scrollShown($, "mcp", (await read($, mcp)).length, by),
+			scrolls: await read($, scrollAt),
+			onBoxScroll: (box, by) => scrollBox($, box, by),
+			onAreas: (drawn) => {
+				areas = drawn;
+			},
 			agentsAt: (await read($, scrollAt)).agents ?? 0,
 			onAgentsScroll: (by, perRow) => scrollAgents($, perRow, by),
 			onCards: (drawn) => {

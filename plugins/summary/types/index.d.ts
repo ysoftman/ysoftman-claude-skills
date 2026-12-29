@@ -164,7 +164,14 @@ declare module "claude-code" {
 			// a value stored while background work had a box of its own also
 			// holds tasks, which nothing reads; one stored before the agents'
 			// cards scrolled has no agents, their first line shown
-			scrollAt: { crons: number; mcp: number; agents?: number };
+			scrollAt: {
+				crons: number;
+				mcp: number;
+				agents?: number;
+				recents?: number;
+				git?: number;
+				skills?: number;
+			};
 			mcp: McpServer[];
 			rtk: RtkState;
 		};

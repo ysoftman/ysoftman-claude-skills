@@ -640,3 +640,123 @@ test("the cards stand on the rain and the shortcuts under it, no row of them wid
 		}
 	}
 });
+
+test("every list scrolls by its arrows, and by the wheel just where its rows are drawn", async ($, on) => {
+	const { drawn, held, moves, press, set, wheel } = setup($, on);
+	const five = [1, 2, 3, 4, 5];
+	const gain = { saved: 1, pct: 1, commands: 1 };
+	set(
+		"crons",
+		five.map((n) => ({
+			id: `c${n}`,
+			schedule: "*/10 * * * *",
+			recurring: true,
+			prompt: `cron ${n}`,
+		})),
+	);
+	set(
+		"recent",
+		[...five, 6, 7].map((n) => ({
+			id: `w${n}`,
+			at: 0,
+			durationMs: 1_000,
+			text: `work ${n} ${"long ".repeat(n * 3)}`.trim(),
+		})),
+	);
+	set(
+		"runs",
+		five.map((n) => ({
+			skills: [`skill${n}`],
+			model: "opus-5-6",
+			startedAt: 0,
+			endedAt: 1_000,
+			result: "done",
+		})),
+	);
+	const boxes = {
+		scheduled: "crons",
+		recents: "recents",
+		git: "git",
+		skills: "skills",
+		mcp: "mcp",
+	} as const;
+	const at = () => held("scrollAt") as Record<string, number>;
+	const reset = () => set("scrollAt", { crons: 0, mcp: 0 });
+	for (const isFull of [true, false]) {
+		// what stands between the lists there or not, git's line short or long
+		set("rtk", isFull ? { all: gain, project: gain } : null);
+		set("turns", isFull ? [{ ms: 65_000, ok: true }] : []);
+		set("repo", {
+			branch: isFull ? "feature/a-long-branch-name-for-its-title" : "main",
+			ahead: 1,
+			behind: 0,
+			commits: five.map((n) => ({ hash: `h${n}`, at: 0, subject: `s${n}` })),
+		});
+		set(
+			"mcp",
+			(isFull ? five : []).map((n) => ({
+				server: `server${n}`,
+				tool: "t",
+				calls: 1,
+				running: 0,
+				at: 0,
+				result: "ok",
+			})),
+		);
+		for (const surface of SURFACES) {
+			for (const columns of [WIDE, NARROW, 100]) {
+				reset();
+				const root = await drawn(surface, columns);
+				// the rows of each list, by what is drawn
+				const expected: Record<string, number[]> = {};
+				let row = 0;
+				for (const box of kids(root)) {
+					const name = Object.entries(boxes).find(([title]) =>
+						text(box).startsWith(title),
+					)?.[1];
+					if (name !== undefined) {
+						const first = row + rowsOf(kids(box)[0] ?? {});
+						const end = row + rowsOf(box) - 1;
+						expected[name] = Array.from(
+							{ length: end - first },
+							(_, i) => first + i,
+						);
+					}
+					row += rowsOf(box);
+				}
+				expect(Object.keys(expected)).toEqual(
+					Object.values(boxes).filter((b) => isFull || b !== "mcp"),
+				);
+				const found: Record<string, number[]> = {};
+				for (let r = 0; r < row; r++) {
+					reset();
+					await wheel(r, 1, { offset: 0, contentRows: row });
+					for (const name of Object.keys(expected)) {
+						if ((at()[name] ?? 0) === 1) {
+							found[name] = [...(found[name] ?? []), r];
+						}
+					}
+				}
+				expect(found).toEqual(expected);
+
+				for (const [name, rows] of Object.entries(expected)) {
+					reset();
+					for (const [key, place] of [
+						["down", 1],
+						["down", 2],
+						["down", 2],
+						["up", 1],
+					] as const) {
+						await press(surface, columns, `${name}-${key}`);
+						expect([name, at()[name]]).toEqual([name, place]);
+					}
+					// at the top the wheel up is the pane's
+					reset();
+					moves.splice(0);
+					await wheel(rows[0], -1, { offset: 0, contentRows: row });
+					expect(moves).toEqual([-1]);
+				}
+			}
+		}
+	}
+});

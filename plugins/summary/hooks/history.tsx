@@ -1,6 +1,6 @@
 import type { Elements, RenderInput } from "claude-code";
 import type { BackgroundTask, CommandRun } from "../types";
-import { cells, elapsed, uptime } from "./format";
+import { cells, elapsed, uptime, wrap } from "./format";
 import { C, SHOWN, SPINNER } from "./theme";
 
 // commands kept, and the rows the box shows of them
@@ -105,6 +105,20 @@ export const noteOf = ([first = "", ...rest]: string[], room: number) => {
 // from the one before: a frame around the section took a row more, and a cell
 // more off each side. A note that leaves the rule no room goes under the
 // title, on rows of its own, so every section keeps its rule.
+const isNoteUnder = (note: string, title: string, room: number, end: number) =>
+	note !== "" && cells(note) > noteRoom(title, room, end);
+
+// the rows a section's title takes, its note wrapped under it or not
+export const titleRows = (
+	title: string,
+	note: string,
+	room: number,
+	endCells = 0,
+) =>
+	isNoteUnder(note, title, room, endCells)
+		? 1 + wrap(note.trimStart(), room).length
+		: 1;
+
 export const sectionTitle = ({
 	els,
 	title,
@@ -117,7 +131,12 @@ export const sectionTitle = ({
 	const { Box, Text } = els;
 	const noted = noteRoom(title, room, end === undefined ? 0 : endCells);
 	const free = noted + RULE_MIN;
-	const isUnder = note !== "" && cells(note) > noted;
+	const isUnder = isNoteUnder(
+		note,
+		title,
+		room,
+		end === undefined ? 0 : endCells,
+	);
 	const line = isUnder ? free : free - cells(note);
 	const row = (
 		<Box gap={1}>
@@ -134,7 +153,9 @@ export const sectionTitle = ({
 	return isUnder ? (
 		<Box flexDirection="column">
 			{row}
-			<Text color={C.overlay}>{note.trimStart()}</Text>
+			{wrap(note.trimStart(), room).map((text) => (
+				<Text color={C.overlay}>{text}</Text>
+			))}
 		</Box>
 	) : (
 		row
@@ -159,10 +180,46 @@ export type ScrollTitleValues = {
 };
 
 // ▲, a gap, ▼
-const ARROWS = 3;
+export const ARROWS = 3;
 
 // A section's title with its count, and ▲/▼ once the list holds more than it
 // shows.
+// the ▲ and ▼ a title ends with, ARROWS cells wide
+export const arrows = ({
+	els,
+	at,
+	rows,
+	count,
+	onScroll,
+	keyPrefix,
+}: Pick<
+	ScrollTitleValues,
+	"els" | "at" | "rows" | "count" | "onScroll" | "keyPrefix"
+>) => {
+	const { Box, Button } = els;
+	return (
+		<Box gap={1}>
+			<Button
+				plain
+				key={`${keyPrefix}-up`}
+				dimColor={at === 0}
+				onPress={() => onScroll(-1)}
+			>
+				▲
+			</Button>
+			<Button
+				plain
+				key={`${keyPrefix}-down`}
+				// past it when the last of the agents' lines is short
+				dimColor={at >= count - rows}
+				onPress={() => onScroll(1)}
+			>
+				▼
+			</Button>
+		</Box>
+	);
+};
+
 export const scrollTitle = ({
 	els,
 	title,
@@ -175,7 +232,6 @@ export const scrollTitle = ({
 	keyPrefix,
 	notes = [],
 }: ScrollTitleValues) => {
-	const { Box, Button } = els;
 	const canScroll = count > rows;
 	const place = canScroll
 		? `${at + 1}-${at + Math.min(rows, count - at)}/${count}`
@@ -195,27 +251,7 @@ export const scrollTitle = ({
 		...(canScroll
 			? {
 					endCells: ARROWS,
-					end: (
-						<Box gap={1}>
-							<Button
-								plain
-								key={`${keyPrefix}-up`}
-								dimColor={at === 0}
-								onPress={() => onScroll(-1)}
-							>
-								▲
-							</Button>
-							<Button
-								plain
-								key={`${keyPrefix}-down`}
-								// past it when the last of the agents' lines is short
-								dimColor={at >= count - rows}
-								onPress={() => onScroll(1)}
-							>
-								▼
-							</Button>
-						</Box>
-					),
+					end: arrows({ els, at, rows, count, onScroll, keyPrefix }),
 				}
 			: {}),
 	});

@@ -5,6 +5,8 @@ export const PANE = "summary";
 // rows each box lists at most, so the pane fits a terminal's height
 export const SHOWN = 3;
 export const RECENT_SHOWN = 5;
+// finished work, commits and skill runs kept to scroll back to
+export const KEPT = 10;
 
 export const SPARK = "▁▂▃▄▅▆▇█";
 
