@@ -531,7 +531,7 @@ const rainWords = (cells: string) => {
 	return [...new Uint32Array(bytes.buffer)];
 };
 
-test("matrix rain falls at the bottom of the pane, over the shortcuts, only while work runs", async ($, on) => {
+test("matrix rain falls right under the agents, over the shortcuts, only while work runs", async ($, on) => {
 	const blits: string[] = [];
 	on("ui.blit", (_, e) => {
 		if ("cells" in e && e.requestId === "summary" && e.key === "rain") {
@@ -552,9 +552,13 @@ test("matrix rain falls at the bottom of the pane, over the shortcuts, only whil
 		children: Node[];
 	};
 	const root = (await ui.drawn()) as unknown as Node;
-	// docked: the pane takes its full height and a spacer pushes the rain down
-	expect(root.props.minHeight).toBe(PANE.props.scroll.bodyRows);
-	expect(root.children.at(-4)?.props.flexGrow).toBe(1);
+	// turn time, the agents, the rain and the shortcuts, nothing between them
+	// and no height to fill
+	expect(root.props.minHeight).toBeUndefined();
+	const textOf = (n: Node | string): string =>
+		typeof n === "string" ? n : (n.children ?? []).map(textOf).join("");
+	expect(textOf(root.children.at(-4) ?? "")).toMatch(/^turn time/);
+	expect(textOf(root.children.at(-3) ?? "")).toMatch(/^agents/);
 	const raster = root.children.at(-2);
 	expect(raster?.type).toBe("Raster");
 	expect(raster?.props).toMatchObject({ key: "rain", columns: 100, rows: 6 });
@@ -633,18 +637,6 @@ test("matrix rain falls at the bottom of the pane, over the shortcuts, only whil
 	await clock.advance(300);
 	expect(blits).toHaveLength(shown);
 	await ui.unmount();
-
-	// inline, the frame fits the tree, so the pane does not stretch
-	const inline = await $.ui.mount({
-		plugin: "summary",
-		surface: "terminal",
-		...PANE,
-		props: { ...PANE.props, placement: "inline" },
-	});
-	expect(
-		((await inline.drawn()) as unknown as Node).props.minHeight,
-	).toBeUndefined();
-	await inline.unmount();
 });
 
 test("the rain falls faster for bigger models, more agents and more tokens", () => {

@@ -87,8 +87,7 @@ export type PaneValues = {
 
 // Where the agents' cards stand: their first row counted from the tree's end,
 // the rows they take and the cards a line has. From the
-// end, as the boxes above and the blank rows that fill the pane vary more than
-// the rain and the shortcuts below.
+// end, as the boxes above vary more than the rain and the shortcuts below.
 export type Cards = { fromEnd: number; rows: number; perRow: number };
 
 // the cells between two shortcuts
@@ -178,10 +177,6 @@ export const paneView = ({
 	if ("Raster" in els) {
 		rain.columns = width;
 	}
-	// docked, the pane fills its height so the rain sits on the bottom edge;
-	// inline, the frame fits the tree and would grow to bodyRows instead
-	const floor =
-		e.props.placement === "dock" ? e.props.scroll.bodyRows : undefined;
 	const skill = runs.findLast(isOpenRun);
 	const agentsRunning = list.filter((a) => a.status === "running").length;
 	// what keeps Claude busy, one mark each, in the colors of their boxes
@@ -356,11 +351,7 @@ export const paneView = ({
 		});
 
 	return (
-		<Box
-			flexDirection="column"
-			width={width}
-			{...(floor === undefined ? {} : { minHeight: floor })}
-		>
+		<Box flexDirection="column" width={width}>
 			<Box paddingX={1} justifyContent="space-between">
 				<Box gap={2}>
 					<Text bold color={glow}>
@@ -617,7 +608,6 @@ export const paneView = ({
 					</Text>
 				)}
 			</Box>
-			<Box flexGrow={1} />
 			{/* the agents stand on the rain, the main one always there */}
 			{agentsBox({
 				els,
