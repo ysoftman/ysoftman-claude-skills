@@ -140,6 +140,10 @@ const TURNS_MAX = 200;
 // gh goes over the network, so the PR is read at most once a minute
 const PR_MS = 60_000;
 
+// Git is read at the end of a turn's work and as the pane opens; this often
+// too, for what no event tells.
+const GIT_MS = 60_000;
+
 // the 100 ms ticks between redraws while background work runs
 const BG_TICKS = 2;
 
@@ -1072,7 +1076,7 @@ export const register: Register = (on) => {
 			}
 		});
 		// commits and pushes from another terminal show up too
-		$.clock.every(15_000, async () => {
+		$.clock.every(GIT_MS, async () => {
 			if (await read($, paneShown)) {
 				await refreshGit($, root);
 			}

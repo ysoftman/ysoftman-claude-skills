@@ -1542,23 +1542,25 @@ test("git shows the branch, what is uncommitted and the commits not pushed", asy
 	expect(await shows(/^↑ 8908b32 add matrix rain {2}2m ago$/)).toBe(true);
 	expect(await shows(/^✓ 4f888fe update skill {2}10m ago$/)).toBe(true);
 
-	// pushed from another terminal: the pane catches up on its own
+	// pushed from another terminal: the pane catches up on its own, within a minute
 	git.status = "## main...origin/main\n";
-	await clock.advance(15_000);
+	await clock.advance(59_000);
+	expect(await shows(/· 1 uncommitted · ↑1 ↓0$/)).toBe(true);
+	await clock.advance(1_000);
 	expect(
 		await shows(/^git +main → origin\/main · 0 uncommitted · ↑0 ↓0$/),
 	).toBe(true);
 	expect(await shows(/^✓ 8908b32/)).toBe(true);
 
 	git.status = "## feature\n";
-	await clock.advance(15_000);
+	await clock.advance(60_000);
 	expect(await shows(/^git +feature \(no upstream\) · 0 uncommitted$/)).toBe(
 		true,
 	);
 
 	// a rename and an untracked file count a line each
 	git.status = "## feature\nR  a.ts -> b.ts\n?? c.ts\n M d.ts\n";
-	await clock.advance(15_000);
+	await clock.advance(60_000);
 	expect(await shows(/^git +feature \(no upstream\) · 3 uncommitted$/)).toBe(
 		true,
 	);
