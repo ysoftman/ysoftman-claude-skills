@@ -46,6 +46,7 @@ import {
 	RUN,
 	SHOWN,
 	SPARK,
+	SPARK_ROWS,
 	SPINNER,
 } from "./theme";
 
@@ -179,6 +180,25 @@ export const paneView = ({
 	];
 	const spark = marks.slice(-inner);
 	const longest = Math.max(1, ...spark.map((m) => m.ms));
+	// a turn's bar, an eighth of a row at least, in each row from the top down
+	const steps = SPARK.length;
+	const sparkRows = Array.from({ length: SPARK_ROWS }, (_, i) => {
+		const under = (SPARK_ROWS - 1 - i) * steps;
+		// neighbors of one color in one piece
+		const pieces: { ok: boolean; text: string }[] = [];
+		for (const { ms, ok } of spark) {
+			const high = Math.max(1, Math.ceil((ms / longest) * SPARK_ROWS * steps));
+			const cell =
+				high <= under ? " " : (SPARK[Math.min(steps, high - under) - 1] ?? "");
+			const last = pieces.at(-1);
+			if (last?.ok === ok) {
+				last.text += cell;
+			} else {
+				pieces.push({ ok, text: cell });
+			}
+		}
+		return pieces;
+	});
 	// the longest any background task has run, of those whose start the mod saw
 	const oldest = Math.min(...background.flatMap((b) => b.startedAt ?? []));
 	// the crons the last stop reported and the servers called, SHOWN of each
@@ -357,7 +377,9 @@ export const paneView = ({
 	const mcpFromEnd =
 		cardsFromEnd +
 		1 +
-		(titleRows("turn time", turnStats, inner) + 1 + 1) +
+		(titleRows("turn time", turnStats, inner) +
+			(spark.length === 0 ? 1 : SPARK_ROWS) +
+			1) +
 		(gain === null ? 0 : 1 + 2 + 1) +
 		1 +
 		mcpRows;
@@ -700,13 +722,15 @@ export const paneView = ({
 				{spark.length === 0 ? (
 					<Text color={C.overlay}>no turn yet</Text>
 				) : (
-					<Text>
-						{spark.map((m) => (
-							<Text color={m.ok ? C.green : C.red}>
-								{SPARK[Math.max(0, Math.ceil((m.ms / longest) * 8) - 1)]}
+					<Box flexDirection="column" mono>
+						{sparkRows.map((pieces) => (
+							<Text wrap="truncate-end">
+								{pieces.map((p) => (
+									<Text color={p.ok ? C.green : C.red}>{p.text}</Text>
+								))}
 							</Text>
 						))}
-					</Text>
+					</Box>
 				)}
 			</Box>
 			{/* the main one always there */}

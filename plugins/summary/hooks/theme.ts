@@ -9,6 +9,8 @@ export const RECENT_SHOWN = 5;
 export const KEPT = 10;
 
 export const SPARK = "▁▂▃▄▅▆▇█";
+// rows the bars of the turns stand on
+export const SPARK_ROWS = 3;
 
 // the pane's fill, which the theme sets: themes/summary-dark.json paints it
 // as composerSidebarBackground. The rain can't read the theme and paints

@@ -928,7 +928,7 @@ test("scheduled lists the crons the last stop reported, only while there are som
 	expect(await shows(/^scheduled/)).toBe(false);
 });
 
-test("turn time always shows, drawing a sparkline of every main turn's duration", async ($, on) => {
+test("turn time always shows, drawing a bar three rows high at most for every main turn", async ($, on) => {
 	const { shows } = await setup($, on);
 	expect(await shows(/^turn time$/)).toBe(true);
 	expect(await shows(/^no turn yet$/)).toBe(true);
@@ -936,7 +936,44 @@ test("turn time always shows, drawing a sparkline of every main turn's duration"
 		await $.turn.complete({ ...finish(`t${i}`, ""), durationMs: ms });
 	}
 	await $.turn.complete({ ...finish("t9", "", "aborted"), durationMs: 2_000 });
-	expect(await shows(/^▁█▄▂$/)).toBe(true);
+	const ui = await $.ui.mount({
+		plugin: "summary",
+		surface: "terminal",
+		...PANE,
+	});
+	type Node = {
+		props?: Record<string, unknown>;
+		children?: (Node | string)[];
+	};
+	const kids = (n: Node | undefined) =>
+		(n?.children ?? []).filter((c): c is Node => typeof c === "object");
+	const textOf = (n: Node | string): string =>
+		typeof n === "string" ? n : (n.children ?? []).map(textOf).join("");
+	const box = kids((await ui.drawn()) as unknown as Node).find((b) =>
+		textOf(b).startsWith("turn time"),
+	);
+	const rows = kids(kids(box).at(-1));
+	expect(rows.map(textOf)).toEqual([" █  ", " █▄ ", "▃██▆"]);
+	// the aborted one is red, of which only the last row has some
+	expect(
+		rows.map((row) =>
+			kids(row).map((piece) => [textOf(piece), piece.props?.color]),
+		),
+	).toEqual([
+		[
+			[" █ ", C.green],
+			[" ", C.red],
+		],
+		[
+			[" █▄", C.green],
+			[" ", C.red],
+		],
+		[
+			["▃██", C.green],
+			["▆", C.red],
+		],
+	]);
+	await ui.unmount();
 	expect(await shows(/^turn time {2}4 turns · avg 4s · max 8s$/)).toBe(true);
 	expect(await shows(/^no turn yet$/)).toBe(false);
 	expect(await shows(/^recents$/)).toBe(true);
@@ -1291,7 +1328,11 @@ test("turn time draws the latest turns that fit the pane", async ($, on) => {
 			...PANE,
 			props: { ...PANE.props, bodyColumns },
 		});
-		const found = await ui.find({ type: "Text", text: /^[▁▂▃▄▅▆▇█]+$/ });
+		// the bars' last row, where every turn has some
+		const found = await ui.find({
+			type: "Text",
+			text: /^[▁▂▃▄▅▆▇█]{20,}$/,
+		});
 		await ui.unmount();
 		return found?.text ?? "";
 	};
