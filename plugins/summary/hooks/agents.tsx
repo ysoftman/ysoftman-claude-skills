@@ -56,12 +56,6 @@ export const cardRows = (list: AgentRow[], inner: number) => {
 	return lines === 0 ? 0 : lines * SPRITE_ROWS + (lines - 1);
 };
 
-// The rows the section takes in the pane: its title, always a row, the cards
-// and the blank row under them. The commands list's place for the wheel counts
-// on it.
-export const agentRows = (list: AgentRow[], inner: number) =>
-	list.length === 0 ? 0 : 1 + cardRows(list, inner) + 1;
-
 export type AgentsValues = {
 	els: Elements[RenderInput<"Pane">["surface"]];
 	t: number;
@@ -190,7 +184,7 @@ export const agentsBox = ({
 	return (
 		<Box flexDirection="column" marginBottom={1} paddingX={1}>
 			{/* the counts that do not fit are left out: under the title they would
-			take a row that agentRows does not count */}
+			take a row of the few the pane has */}
 			{all > SHOWN
 				? scrollTitle({
 						...title,

@@ -919,7 +919,7 @@ export const register: Register = (on) => {
 	// the commands list's first row in the tree as the pane last drew it
 	let historyTop: number | undefined;
 	// the agents' cards in the tree as the pane last drew it
-	let cards: Cards = { top: 0, rows: 0, perRow: 1 };
+	let cards: Cards = { fromEnd: 0, rows: 0, perRow: 1 };
 
 	on("session.start", async ($, e, next) => {
 		const key = await syncChord($);
@@ -1409,9 +1409,9 @@ export const register: Register = (on) => {
 
 	// A wheel tick over the command list or the agents' cards, where the pane
 	// last drew them, scrolls those and keeps the pane window where it is;
-	// anywhere else, or with nothing to scroll, the pane moves. The cards lead
-	// the pane, so at either end they let it move too: held there, the wheel
-	// would not get past them to the boxes below.
+	// anywhere else, or with nothing to scroll, the pane moves. At either end
+	// the cards let it move too: they can fill much of the window, and held
+	// there the wheel would not get past them.
 	on(
 		"ui.scroll",
 		{ component: "Pane", requestId: PANE },
@@ -1423,7 +1423,8 @@ export const register: Register = (on) => {
 			const last = Math.max(0, e.contentRows - e.bodyRows);
 			const top = e.offset > 0 && e.offset < last ? e.offset - e.by : paneTop;
 			const row = top + e.pointer.row;
-			if (row >= cards.top && row < cards.top + cards.rows) {
+			const cardsTop = e.contentRows - cards.fromEnd;
+			if (row >= cardsTop && row < cardsTop + cards.rows) {
 				// a line however many rows the ticks add up to: it is a card high
 				return (await scrollAgents($, cards.perRow, Math.sign(e.by)))
 					? {}

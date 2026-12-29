@@ -14,9 +14,9 @@ import type {
 	TurnMark,
 	WorkItem,
 } from "../types";
-import { agentRows, agentsBox, cardColumns, cardRows } from "./agents";
+import { agentsBox, cardColumns, cardRows } from "./agents";
 import { hhmm, nextFire } from "./cron";
-import { ago, elapsed, kilo, uptime, wrap } from "./format";
+import { ago, cells, elapsed, kilo, uptime, wrap } from "./format";
 import {
 	clampScroll,
 	historyBox,
@@ -84,9 +84,31 @@ export type PaneValues = {
 	onHistoryTop: (row: number) => unknown;
 };
 
-// where the agents' cards stand: their first row in the tree, the rows they
-// take, none without agents, and the cards a line has
-export type Cards = { top: number; rows: number; perRow: number };
+// Where the agents' cards stand: their first row counted from the tree's end,
+// the rows they take, none without agents, and the cards a line has. From the
+// end, as the boxes above and the blank rows that fill the pane vary more than
+// the rain and the shortcuts below.
+export type Cards = { fromEnd: number; rows: number; perRow: number };
+
+// the cells between two shortcuts
+const KEYS_GAP = 2;
+
+// items in rows of at most `room` cells, one at least in each
+const inRows = <T extends { width: number }>(items: T[], room: number) => {
+	const rows: T[][] = [];
+	let used = 0;
+	for (const item of items) {
+		const row = rows.at(-1);
+		if (row !== undefined && used + KEYS_GAP + item.width <= room) {
+			row.push(item);
+			used += KEYS_GAP + item.width;
+		} else {
+			rows.push([item]);
+			used = item.width;
+		}
+	}
+	return rows;
+};
 
 export const paneView = ({
 	e,
@@ -224,18 +246,92 @@ export const paneView = ({
 	// recent's summaries in lines that fit beside the mark, a row each, so the
 	// rows above the commands list are known
 	const workLines = work.map((w) => wrap(w.text ?? "summarizing…", inner - 2));
+	// The shortcuts, under the rain: wrapped here, not by the surface, so that
+	// the rows under the agents' cards are known.
+	const shortcut = (key: string, label: string) => ({
+		width: cells(` ${key} `) + (label === "" ? 0 : 1 + cells(label)),
+		node: (
+			<Text>
+				{keycap(key)}
+				{label !== "" && <Text color={C.subtext}>{` ${label}`}</Text>}
+			</Text>
+		),
+	});
+	const close = shortcut(hint, "close");
+	const keyRows = inRows(
+		[
+			{
+				...close,
+				node: (
+					<Button plain key="toggle" onPress={onToggle}>
+						{close.node}
+					</Button>
+				),
+			},
+			shortcut("ctrl+x tab", "focus"),
+			...(tabKeys === "" ? [] : [shortcut(tabKeys, "tabs")]),
+			...(hideKey === "" ? [] : [shortcut(hideKey, "hide all")]),
+			shortcut(`/${PANE} help`, ""),
+		],
+		inner,
+	);
+	// hint falls back to the slash command while no key is bound
+	const isUnbound = hint === `/${PANE}`;
+	const setup: { text: string; color?: string; indent?: number }[] =
+		isUnbound || tabKeys === "" || hideKey === ""
+			? [
+					{
+						text: '⚠ shortcuts not set · you can ask Claude "set up shortcuts per the summary mod README"',
+						color: C.yellow,
+					},
+					{
+						text: "or add to ~/.claude/keybindings.json (merge into existing blocks):",
+					},
+					...(isUnbound
+						? [{ text: `"Chat": "ctrl+x s": "command:${PANE}"`, indent: 2 }]
+						: []),
+					...(hideKey === ""
+						? [{ text: '"Chat": "ctrl+x h": "command:panes"', indent: 2 }]
+						: []),
+					...(tabKeys === ""
+						? [
+								{
+									text: '"Global": "ctrl+<": "pane:previous", "ctrl+>": "pane:next"',
+									indent: 2,
+								},
+								{
+									text: 'also "ctrl+shift+," / "ctrl+shift+." if your terminal sends those',
+									indent: 2,
+								},
+							]
+						: []),
+				]
+			: [];
+	const setupRows = setup.flatMap(({ text, color = C.subtext, indent = 0 }) =>
+		wrap(text, inner - indent).map((row) => ({ text: row, color, indent })),
+	);
 	const perRow = cardColumns(inner);
-	// under the header, the rule and the section's title
-	onCards({ top: 3, rows: cardRows(list, inner), perRow });
+	const cards = cardRows(list, inner);
+	// Under the cards: a blank row, the rain, the shortcuts. The desktop has a
+	// Raster too, but one that draws an empty box.
+	onCards({
+		fromEnd:
+			cards +
+			1 +
+			(e.surface === "terminal" ? RAIN_ROWS : 0) +
+			keyRows.length +
+			setupRows.length,
+		rows: cards,
+		perRow,
+	});
 	// The commands list's first row in the tree, for the wheel: the header and
 	// the rule a row each, then each section above the list with its title and
-	// the blank row under it: agents, alerts (a row each), scheduled (a row a
-	// cron) and recent (a row a summary line, one for each item's time), then
-	// the commands title and the rows of the background work it holds above
-	// the list.
+	// the blank row under it: alerts (a row each), scheduled (a row a cron) and
+	// recent (a row a summary line, one for each item's time), then the
+	// commands title and the rows of the background work it holds above the
+	// list.
 	onHistoryTop(
 		2 +
-			agentRows(list, inner) +
 			(warnings.length > 0 ? 2 + warnings.length : 0) +
 			(scheduled.length > 0 ? 2 + cronsShown.length : 0) +
 			2 +
@@ -288,16 +384,6 @@ export const paneView = ({
 					<Text color={C.surface0}>{"━".repeat(inner - lit[1])}</Text>
 				</Text>
 			</Box>
-			{/* the agents at work lead, while there are any */}
-			{list.length > 0 &&
-				agentsBox({
-					els,
-					t,
-					inner,
-					list,
-					offset: agentsAt,
-					onScroll: (by) => onAgentsScroll(by, perRow),
-				})}
 			{warnings.length > 0 && (
 				<Box flexDirection="column" marginBottom={1} paddingX={1}>
 					{title("alerts", C.red)}
@@ -543,65 +629,17 @@ export const paneView = ({
 					</Text>
 				)}
 			</Box>
-			<Box paddingX={1} columnGap={2} flexWrap="wrap">
-				<Button plain key="toggle" onPress={onToggle}>
-					{keycap(hint)}
-					<Text color={C.subtext}> close</Text>
-				</Button>
-				<Text>
-					{keycap("ctrl+x tab")}
-					<Text color={C.subtext}> focus</Text>
-				</Text>
-				{tabKeys !== "" && (
-					<Text>
-						{keycap(tabKeys)}
-						<Text color={C.subtext}> tabs</Text>
-					</Text>
-				)}
-				{hideKey !== "" && (
-					<Text>
-						{keycap(hideKey)}
-						<Text color={C.subtext}> hide all</Text>
-					</Text>
-				)}
-				{keycap(`/${PANE} help`)}
-			</Box>
-			{/* hint falls back to the slash command while no key is bound */}
-			{(hint === `/${PANE}` || tabKeys === "" || hideKey === "") && (
-				<Box flexDirection="column" paddingX={1}>
-					<Text color={C.yellow}>
-						{
-							'⚠ shortcuts not set · you can ask Claude "set up shortcuts per the summary mod README"'
-						}
-					</Text>
-					<Text color={C.subtext}>
-						or add to ~/.claude/keybindings.json (merge into existing blocks):
-					</Text>
-					{hint === `/${PANE}` && (
-						<Text color={C.subtext}>
-							{`  "Chat": "ctrl+x s": "command:${PANE}"`}
-						</Text>
-					)}
-					{hideKey === "" && (
-						<Text color={C.subtext}>
-							{'  "Chat": "ctrl+x h": "command:panes"'}
-						</Text>
-					)}
-					{tabKeys === "" && (
-						<Text color={C.subtext}>
-							{'  "Global": "ctrl+<": "pane:previous", "ctrl+>": "pane:next"'}
-						</Text>
-					)}
-					{tabKeys === "" && (
-						<Text color={C.subtext}>
-							{
-								'  also "ctrl+shift+," / "ctrl+shift+." if your terminal sends those'
-							}
-						</Text>
-					)}
-				</Box>
-			)}
 			<Box flexGrow={1} />
+			{/* the agents at work stand on the rain, while there are any */}
+			{list.length > 0 &&
+				agentsBox({
+					els,
+					t,
+					inner,
+					list,
+					offset: agentsAt,
+					onScroll: (by) => onAgentsScroll(by, perRow),
+				})}
 			{"Raster" in els && (
 				<els.Raster
 					key={RAIN}
@@ -615,6 +653,16 @@ export const paneView = ({
 					)}
 				/>
 			)}
+			<Box flexDirection="column" paddingX={1}>
+				{keyRows.map((row) => (
+					<Box gap={KEYS_GAP}>{row.map((k) => k.node)}</Box>
+				))}
+				{setupRows.map((r) => (
+					<Box paddingLeft={r.indent}>
+						<Text color={r.color}>{r.text}</Text>
+					</Box>
+				))}
+			</Box>
 		</Box>
 	);
 };

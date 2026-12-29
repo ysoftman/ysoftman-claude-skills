@@ -6,7 +6,6 @@ import { cells, wrap } from "../hooks/format";
 import { HISTORY_ROWS } from "../hooks/history";
 import { remoteRepo } from "../hooks/pr";
 import { rainSpeed } from "../hooks/rain";
-import { SPRITE_ROWS } from "../hooks/sprites";
 import { C } from "../hooks/theme";
 
 const HINT = {
@@ -532,7 +531,7 @@ const rainWords = (cells: string) => {
 	return [...new Uint32Array(bytes.buffer)];
 };
 
-test("matrix rain falls on the bottom edge of the pane only while work runs", async ($, on) => {
+test("matrix rain falls at the bottom of the pane, over the shortcuts, only while work runs", async ($, on) => {
 	const blits: string[] = [];
 	on("ui.blit", (_, e) => {
 		if ("cells" in e && e.requestId === "summary" && e.key === "rain") {
@@ -555,8 +554,8 @@ test("matrix rain falls on the bottom edge of the pane only while work runs", as
 	const root = (await ui.drawn()) as unknown as Node;
 	// docked: the pane takes its full height and a spacer pushes the rain down
 	expect(root.props.minHeight).toBe(PANE.props.scroll.bodyRows);
-	expect(root.children.at(-2)?.props.flexGrow).toBe(1);
-	const raster = root.children.at(-1);
+	expect(root.children.at(-3)?.props.flexGrow).toBe(1);
+	const raster = root.children.at(-2);
 	expect(raster?.type).toBe("Raster");
 	expect(raster?.props).toMatchObject({ key: "rain", columns: 100, rows: 6 });
 	const glyphs = (cells: string) =>
@@ -1225,16 +1224,15 @@ test("with crons scheduled, the list moves down by scheduled's rows", async ($, 
 	expect(moves).toHaveLength(1);
 });
 
-test("with agents at work, the list moves down by the rows of their cards", async ($, on) => {
+test("agents at work, drawn under it, leave the list where it was", async ($, on) => {
 	const { historyAt, moves } = await setup($, on);
 	for (const name of ["one", "two", "three"]) {
 		await $.agent.spawn(spawn(name, "general-purpose", { name }));
 	}
 	await echo($, HISTORY_ROWS + 1);
 	await draw($, 60);
-	// agents: title, two rows of cards with a blank row between, a blank row;
 	// recent of no work
-	const top = 2 + (1 + 2 * SPRITE_ROWS + 1 + 1) + 3 + 1;
+	const top = 2 + 3 + 1;
 
 	await wheel($, top - 1);
 	expect(moves).toHaveLength(1);

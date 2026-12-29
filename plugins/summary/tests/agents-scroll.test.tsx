@@ -1,7 +1,7 @@
 import type { Elements, On } from "claude-code";
 import type { Engine } from "claude-code/testing";
 import { expect, mock, test } from "claude-code/testing";
-import { agentRows, agentsBox, cardRows } from "../hooks/agents";
+import { agentsBox, cardRows } from "../hooks/agents";
 import { cells } from "../hooks/format";
 import { HISTORY_ROWS } from "../hooks/history";
 import { SPRITE_ROWS } from "../hooks/sprites";
@@ -17,8 +17,9 @@ const NARROW = 40;
 // a line of cards and the blank row under it
 const LINE = SPRITE_ROWS + 1;
 
-// the header and its rule, then the section's title
-const CARDS_TOP = 3;
+// the section's title, the cards and the blank row under them
+const agentRows = (list: AgentRow[], inner: number) =>
+	1 + cardRows(list, inner) + 1;
 
 const agent = (
 	id: string,
@@ -77,7 +78,7 @@ const rowsOf = (d: Drawn): number => {
 	const rows = kids(d).map(rowsOf);
 	const inside =
 		d.type !== "Box"
-			? 1
+			? ((p.rows as number | undefined) ?? 1)
 			: p.height !== undefined
 				? n("height")
 				: p.flexDirection === "column"
@@ -86,6 +87,22 @@ const rowsOf = (d: Drawn): number => {
 					: Math.max(0, ...rows);
 	return inside + n("marginTop") + n("marginBottom");
 };
+
+// the agents' section among the pane's boxes
+const sectionAt = (root: Drawn) =>
+	kids(root).findIndex((box) => titleOf(box) !== undefined);
+
+// a tree taller than any drawn here, so its two ends do not overlap
+const TREE = 100;
+
+// the cards' first row in a tree of `contentRows`, by what is drawn from the
+// section to the tree's end
+const cardsTop = (root: Drawn, contentRows = TREE) =>
+	contentRows -
+	kids(root)
+		.slice(sectionAt(root))
+		.reduce((sum, box) => sum + rowsOf(box), 0) +
+	1;
 
 // `stored`: what the host holds as the test starts, a write landing on it
 const setup = ($: Engine, on: On, stored: Record<string, unknown> = {}) => {
@@ -143,12 +160,12 @@ const setup = ($: Engine, on: On, stored: Record<string, unknown> = {}) => {
 		await ui.press({ key });
 		await ui.unmount();
 	};
-	// a wheel tick over the body's row `row`, in a pane that fits its window
+	// a wheel tick over the body's row `row`, the window at the tree's top
 	// unless `view` says otherwise
 	const wheel = (
 		row: number | undefined,
 		by: number,
-		view = { offset: 0, contentRows: 40 },
+		view = { offset: 0, contentRows: TREE },
 	) =>
 		$.ui.scroll({
 			component: "Pane",
@@ -244,7 +261,7 @@ test("three lines of cards or fewer draw no ▲/▼ and no place", async ($, on)
 				all(root).filter((d) => String(d.props?.key).startsWith("agents-")),
 			).toEqual([]);
 			// nothing to scroll: the pane moves
-			await wheel(CARDS_TOP, 1);
+			await wheel(cardsTop(root), 1);
 			expect(moves.splice(0)).toEqual([1]);
 
 			set("agents", crew(count + 1));
@@ -268,36 +285,36 @@ test("the wheel moves the cards a line when over them, the pane elsewhere and pa
 			[NARROW, 6],
 		] as const) {
 			set("scrollAt", { crons: 0, mcp: 0 });
-			await drawn(surface, columns);
-			const bottom = CARDS_TOP + 3 * LINE - 2;
+			const top = cardsTop(await drawn(surface, columns));
+			const bottom = top + 3 * LINE - 2;
 
 			// the title, the blank row under the cards, and no pointer at all
-			for (const row of [CARDS_TOP - 1, bottom + 1, undefined]) {
+			for (const row of [top - 1, bottom + 1, undefined]) {
 				await wheel(row, 1);
 			}
 			expect(moves.splice(0)).toEqual([1, 1, 1]);
 			expect(at()).toBe(0);
 
 			// at the top the wheel up is the pane's
-			await wheel(CARDS_TOP, -1);
+			await wheel(top, -1);
 			expect(moves.splice(0)).toEqual([-1]);
 
 			// the first row of the cards and their last, ticks summed or not
-			await wheel(CARDS_TOP, 1);
+			await wheel(top, 1);
 			expect(at()).toBe(1);
 			await wheel(bottom, 4);
 			expect(at()).toBe(2);
 			// the blank row between two lines
-			await wheel(CARDS_TOP + SPRITE_ROWS, -3);
+			await wheel(top + SPRITE_ROWS, -3);
 			expect(at()).toBe(1);
 			for (let i = 1; i < last; i++) {
-				await wheel(CARDS_TOP, 1);
+				await wheel(top, 1);
 			}
 			expect(at()).toBe(last);
 			expect(moves).toEqual([]);
 
 			// at the end the wheel down is the pane's, whole
-			await wheel(CARDS_TOP, 3);
+			await wheel(top, 3);
 			expect(at()).toBe(last);
 			expect(moves.splice(0)).toEqual([3]);
 		}
@@ -306,13 +323,15 @@ test("the wheel moves the cards a line when over them, the pane elsewhere and pa
 
 test("in a pane window moved down the wheel finds the cards where they show", async ($, on) => {
 	const { drawn, held, moves, wheel } = setup($, on, { agents: crew(9) });
-	// the window 5 rows down the tree, the wheel asking for one more
-	await drawn("terminal", WIDE, 5);
-	const view = { offset: 6, contentRows: 80 };
-	const bottom = CARDS_TOP + 3 * LINE - 2;
-	await wheel(bottom - 5 + 1, 1, view);
+	const top = cardsTop(await drawn("terminal", WIDE), 80);
+	// the window 20 rows above the cards, the wheel asking for one more
+	await drawn("terminal", WIDE, top - 20);
+	const view = { offset: top - 19, contentRows: 80 };
+	expect(view.offset).toBeLessThan(80 - 40);
+	const bottom = 20 + 3 * LINE - 2;
+	await wheel(bottom + 1, 1, view);
 	expect(moves.splice(0)).toEqual([1]);
-	await wheel(bottom - 5, 1, view);
+	await wheel(bottom, 1, view);
 	expect(moves).toEqual([]);
 	expect(held("scrollAt")).toEqual({ crons: 0, mcp: 0, agents: 1 });
 });
@@ -416,8 +435,7 @@ test("a place past the end of a shorter list is drawn, and left, from its last l
 
 		// the wheel down has nowhere to go either
 		set("scrollAt", { crons: 0, mcp: 0, agents: 4 });
-		await drawn(surface, WIDE);
-		await wheel(CARDS_TOP, 1);
+		await wheel(cardsTop(await drawn(surface, WIDE)), 1);
 		expect(moves.splice(0)).toEqual([1]);
 	}
 });
@@ -554,8 +572,8 @@ test("where the counts once went under the title, the section still takes the ro
 	for (const surface of SURFACES) {
 		for (const [columns, list] of cases) {
 			set("agents", list);
-			// under the header and its rule
-			const section = kids(await drawn(surface, columns))[2] ?? {};
+			const root = await drawn(surface, columns);
+			const section = kids(root)[sectionAt(root)] ?? {};
 			expect(titleOf(section)).toMatch(/^agents {2}/);
 			expect([columns, rowsOf(kids(section)[0] ?? {})]).toEqual([columns, 1]);
 			expect([columns, rowsOf(section)]).toEqual([
@@ -587,6 +605,32 @@ test("counts that do not fit the title's row are left out from the last, failure
 			[30, "agents  1-3/8"],
 		] as const) {
 			expect(titleOf(await drawn(surface, columns))).toBe(title);
+		}
+	}
+});
+
+test("the cards stand on the rain and the shortcuts under it, no row of them wider than the pane", async ($, on) => {
+	const { drawn } = setup($, on, { agents: crew(2) });
+	for (const surface of SURFACES) {
+		for (let columns = 30; columns <= 100; columns++) {
+			const root = await drawn(surface, columns);
+			// the desktop, without a Raster, holds its place with an empty box
+			const boxes = kids(root)
+				.slice(sectionAt(root))
+				.filter((d) => rowsOf(d) > 0);
+			expect(boxes.map((d) => d.type)).toEqual(
+				surface === "terminal" ? ["Box", "Raster", "Box"] : ["Box", "Box"],
+			);
+			// the wheel finds the cards by these rows, so none may wrap
+			const rows = kids(boxes.at(-1) ?? {});
+			expect(rows.map(text).join(" ")).toMatch(/^ \/summary {2}close/);
+			const wide = rows.filter((row) => {
+				const parts = kids(row).map((d) => cells(text(d)));
+				const gaps = ((row.props?.gap ?? 0) as number) * (parts.length - 1);
+				const indent = (row.props?.paddingLeft ?? 0) as number;
+				return parts.reduce((a, b) => a + b, gaps + indent) > columns - 2;
+			});
+			expect([columns, wide.map(text)]).toEqual([columns, []]);
 		}
 	}
 });

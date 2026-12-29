@@ -1,7 +1,6 @@
 import type { AgentStatus, On } from "claude-code";
 import type { Engine } from "claude-code/testing";
 import { expect, mock, test } from "claude-code/testing";
-import { agentRows } from "../hooks/agents";
 import {
 	CRITTERS,
 	critterOf,
@@ -165,7 +164,6 @@ test("without agents the pane has no agents section", async ($, on) => {
 	const ui = await pane("terminal", 60);
 	expect(await ui.find({ type: "Text", text: /^agents/ })).toBeUndefined();
 	await ui.unmount();
-	expect(agentRows([], 58)).toBe(0);
 });
 
 test("a card says what its agent does as its tool changes", async ($, on) => {
