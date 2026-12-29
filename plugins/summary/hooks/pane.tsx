@@ -14,6 +14,7 @@ import type {
 	TurnMark,
 	WorkItem,
 } from "../types";
+import { agentRows, agentsBox, cardColumns, cardRows } from "./agents";
 import { hhmm, nextFire } from "./cron";
 import { ago, elapsed, kilo, uptime, wrap } from "./format";
 import {
@@ -74,9 +75,18 @@ export type PaneValues = {
 	onCronsScroll: (by: number) => unknown;
 	mcpAt: number;
 	onMcpScroll: (by: number) => unknown;
+	agentsAt: number;
+	// by lines of `perRow` cards
+	onAgentsScroll: (by: number, perRow: number) => unknown;
+	// the agents' cards in the tree as drawn, for the wheel
+	onCards: (cards: Cards) => unknown;
 	// the commands list's first row in the tree as drawn, for the wheel
 	onHistoryTop: (row: number) => unknown;
 };
+
+// where the agents' cards stand: their first row in the tree, the rows they
+// take, none without agents, and the cards a line has
+export type Cards = { top: number; rows: number; perRow: number };
 
 export const paneView = ({
 	e,
@@ -109,6 +119,9 @@ export const paneView = ({
 	onCronsScroll,
 	mcpAt,
 	onMcpScroll,
+	agentsAt,
+	onAgentsScroll,
+	onCards,
 	onHistoryTop,
 }: PaneValues) => {
 	const { Box, Button, Link, Text } = els;
@@ -211,14 +224,18 @@ export const paneView = ({
 	// recent's summaries in lines that fit beside the mark, a row each, so the
 	// rows above the commands list are known
 	const workLines = work.map((w) => wrap(w.text ?? "summarizing…", inner - 2));
+	const perRow = cardColumns(inner);
+	// under the header, the rule and the section's title
+	onCards({ top: 3, rows: cardRows(list, inner), perRow });
 	// The commands list's first row in the tree, for the wheel: the header and
 	// the rule a row each, then each section above the list with its title and
-	// the blank row under it: alerts (a row each), scheduled (a row a cron) and
-	// recent (a row a summary line, one for each item's time), then the
-	// commands title and the rows of the background work it holds above the
-	// list.
+	// the blank row under it: agents, alerts (a row each), scheduled (a row a
+	// cron) and recent (a row a summary line, one for each item's time), then
+	// the commands title and the rows of the background work it holds above
+	// the list.
 	onHistoryTop(
 		2 +
+			agentRows(list, inner) +
 			(warnings.length > 0 ? 2 + warnings.length : 0) +
 			(scheduled.length > 0 ? 2 + cronsShown.length : 0) +
 			2 +
@@ -271,6 +288,16 @@ export const paneView = ({
 					<Text color={C.surface0}>{"━".repeat(inner - lit[1])}</Text>
 				</Text>
 			</Box>
+			{/* the agents at work lead, while there are any */}
+			{list.length > 0 &&
+				agentsBox({
+					els,
+					t,
+					inner,
+					list,
+					offset: agentsAt,
+					onScroll: (by) => onAgentsScroll(by, perRow),
+				})}
 			{warnings.length > 0 && (
 				<Box flexDirection="column" marginBottom={1} paddingX={1}>
 					{title("alerts", C.red)}

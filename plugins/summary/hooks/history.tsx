@@ -81,6 +81,25 @@ export type SectionTitleValues = {
 // the cells a rule takes at least: fewer read as a stray mark
 const RULE_MIN = 3;
 
+// the cells a title's row has for its note, beside the rule and what ends the
+// row, each with a gap before it
+export const noteRoom = (title: string, room: number, endCells = 0) =>
+	room - cells(title) - 1 - (endCells > 0 ? endCells + 1 : 0) - RULE_MIN;
+
+// The note `parts` make: the first, then as many of the rest, in order, as
+// `room` cells hold.
+export const noteOf = ([first = "", ...rest]: string[], room: number) => {
+	let note = `  ${first}`;
+	for (const part of rest) {
+		const longer = `${note} · ${part}`;
+		if (cells(longer) > room) {
+			break;
+		}
+		note = longer;
+	}
+	return note;
+};
+
 // A section's first row: its title, then a rule in the section's color to the
 // row's end. The rule and the blank row each section leaves under it part it
 // from the one before: a frame around the section took a row more, and a cell
@@ -96,9 +115,9 @@ export const sectionTitle = ({
 	endCells = 0,
 }: SectionTitleValues) => {
 	const { Box, Text } = els;
-	// the gap before the rule, and the one before what ends the row
-	const free = room - cells(title) - 1 - (end === undefined ? 0 : endCells + 1);
-	const isUnder = note !== "" && free - cells(note) < RULE_MIN;
+	const noted = noteRoom(title, room, end === undefined ? 0 : endCells);
+	const free = noted + RULE_MIN;
+	const isUnder = note !== "" && cells(note) > noted;
 	const line = isUnder ? free : free - cells(note);
 	const row = (
 		<Box gap={1}>
@@ -135,7 +154,12 @@ export type ScrollTitleValues = {
 	onScroll: (by: number) => unknown;
 	// the ▲/▼ buttons' keys are `${keyPrefix}-up` and `${keyPrefix}-down`
 	keyPrefix: string;
+	// what the title says after its count, those that fit its row
+	notes?: string[];
 };
+
+// ▲, a gap, ▼
+const ARROWS = 3;
 
 // A section's title with its count, and ▲/▼ once the list holds more than it
 // shows.
@@ -149,9 +173,13 @@ export const scrollTitle = ({
 	count,
 	onScroll,
 	keyPrefix,
+	notes = [],
 }: ScrollTitleValues) => {
 	const { Box, Button } = els;
 	const canScroll = count > rows;
+	const place = canScroll
+		? `${at + 1}-${at + Math.min(rows, count - at)}/${count}`
+		: `${count}`;
 	return sectionTitle({
 		els,
 		title,
@@ -160,13 +188,13 @@ export const scrollTitle = ({
 		note:
 			count === 0
 				? ""
-				: canScroll
-					? `  ${at + 1}-${at + Math.min(rows, count - at)}/${count}`
-					: `  ${count}`,
+				: noteOf(
+						[place, ...notes],
+						noteRoom(title, room, canScroll ? ARROWS : 0),
+					),
 		...(canScroll
 			? {
-					// ▲, a gap, ▼
-					endCells: 3,
+					endCells: ARROWS,
 					end: (
 						<Box gap={1}>
 							<Button
@@ -180,7 +208,8 @@ export const scrollTitle = ({
 							<Button
 								plain
 								key={`${keyPrefix}-down`}
-								dimColor={at === count - rows}
+								// past it when the last of the agents' lines is short
+								dimColor={at >= count - rows}
 								onPress={() => onScroll(1)}
 							>
 								▼

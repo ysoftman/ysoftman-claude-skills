@@ -1,0 +1,486 @@
+import type { AgentRow } from "../types";
+import { C } from "./theme";
+
+// A sprite is drawn in half blocks, two pixels a cell, so a pixel is about
+// square: SPRITE_COLUMNS cells wide and SPRITE_ROWS cells high.
+export const SPRITE_COLUMNS = 11;
+export const SPRITE_ROWS = 4;
+
+const PIXEL_ROWS = SPRITE_ROWS * 2;
+
+// a sprite's frame holds this long
+export const FRAME_MS = 250;
+
+// a verb holds this long before the next one takes over
+const VERB_MS = 5000;
+
+const ROSE = "#f5e0dc";
+const BROWN = "#b08968";
+
+// what a pixel's letter paints, for every critter and prop; "b" is the
+// critter's own color and "." shows the pane
+const INK: Record<string, string> = {
+	d: C.surface1,
+	e: "#1e1e2e",
+	l: ROSE,
+	w: C.text,
+	p: C.pink,
+	o: C.peach,
+	c: C.sky,
+	y: C.yellow,
+	g: C.overlay,
+	n: BROWN,
+	r: C.red,
+	u: C.blue,
+	t: C.green,
+};
+
+type Critter = {
+	name: string;
+	color: string;
+	// what it wears once every critter is out in its own color, those least
+	// like the ones before first. None is close to its color or to what else it
+	// is drawn with: a rose cat would lose its belly
+	coats: string[];
+	// six rows of eight pixels, "e" its eyes
+	body: string[];
+	// the row under them, one a step
+	legs: [string, string];
+};
+
+export const CRITTERS: Critter[] = [
+	{
+		name: "cat",
+		color: C.mauve,
+		coats: [BROWN, C.green, C.sky, C.yellow, C.red, C.peach],
+		body: [
+			"b......b",
+			"bb....bb",
+			"bbbbbbbb",
+			"bebbbbeb",
+			"bbbppbbb",
+			".bllllb.",
+		],
+		legs: [".b.bb.b.", "..b..b.."],
+	},
+	{
+		name: "robot",
+		color: C.sky,
+		coats: [C.peach, ROSE, C.mauve, C.blue, C.red, BROWN],
+		body: [
+			"...yy...",
+			"bbbbbbbb",
+			"bddddddb",
+			"bdtddtdb",
+			"bddddddb",
+			".bbbbbb.",
+		],
+		legs: [".bb..bb.", "..b..b.."],
+	},
+	{
+		name: "frog",
+		color: C.green,
+		coats: [C.red, C.yellow, C.blue, C.peach, C.sky, C.mauve],
+		body: [
+			".bb..bb.",
+			"bebbbbeb",
+			"bbbbbbbb",
+			"bddddddb",
+			"bllllllb",
+			".bllllb.",
+		],
+		legs: ["bb.bb.bb", ".bb..bb."],
+	},
+	{
+		name: "fox",
+		color: C.peach,
+		coats: [C.sky, C.mauve, C.red, C.green, C.yellow, C.blue],
+		body: [
+			"b......b",
+			"bbb..bbb",
+			"bbbbbbbb",
+			"bebbbbeb",
+			"llbbbbll",
+			".llddll.",
+		],
+		legs: [".b.bb.b.", "..b..b.."],
+	},
+	{
+		name: "octopus",
+		color: C.red,
+		coats: [C.green, C.blue, C.peach, C.mauve, C.sky, C.yellow],
+		body: [
+			"..bbbb..",
+			".bbbbbb.",
+			"bbbbbbbb",
+			"bbebbebb",
+			"bbbllbbb",
+			"bbbbbbbb",
+		],
+		legs: ["b.b..b.b", ".b.bb.b."],
+	},
+	{
+		name: "chick",
+		color: C.yellow,
+		coats: [C.blue, C.red, ROSE, BROWN, C.mauve, C.sky],
+		body: [
+			"...bb...",
+			"..bbbb..",
+			".bbbbbb.",
+			".bebbeb.",
+			".bboobb.",
+			"bbbbbbbb",
+		],
+		legs: ["..o..o..", ".o....o."],
+	},
+	{
+		name: "penguin",
+		color: C.blue,
+		coats: [C.yellow, C.red, BROWN, C.sky, C.green, C.mauve],
+		body: [
+			"..bbbb..",
+			".bbbbbb.",
+			".wewwew.",
+			".wwooww.",
+			"bbwwwwbb",
+			"b.wwww.b",
+		],
+		legs: ["..oo.oo.", ".oo.oo.."],
+	},
+	{
+		name: "bunny",
+		color: ROSE,
+		coats: [C.mauve, C.peach, C.green, C.red, BROWN, C.sky],
+		body: [
+			".bb..bb.",
+			".bp..pb.",
+			".bbbbbb.",
+			".bebbeb.",
+			".bbppbb.",
+			".bbbbbb.",
+		],
+		legs: [".bb..bb.", "..b..b.."],
+	},
+	{
+		name: "ghost",
+		color: C.lavender,
+		coats: [ROSE, BROWN, C.green, C.red, C.peach, C.sky],
+		body: [
+			"..bbbb..",
+			".bbbbbb.",
+			"bbbbbbbb",
+			"bbebbebb",
+			"bpbbbbpb",
+			"bbbbbbbb",
+		],
+		legs: ["b.bb.bb.", ".bb.bb.b"],
+	},
+	{
+		name: "bear",
+		color: BROWN,
+		coats: [C.mauve, C.sky, C.yellow, C.red, C.blue, C.green],
+		body: [
+			"bb....bb",
+			"bbbbbbbb",
+			"bbbbbbbb",
+			"bebbbbeb",
+			"bbllllbb",
+			".blddlb.",
+		],
+		legs: [".bb..bb.", "..b..b.."],
+	},
+];
+
+// A look is a critter and what it wears: critter + CRITTERS.length * coat,
+// coat 0 its own color. So the first looks are the critters as listed.
+const COATS = 1 + Math.min(...CRITTERS.map((c) => c.coats.length));
+export const LOOKS = CRITTERS.length * COATS;
+
+type Prop = {
+	// the sprite's row its first row lies on
+	top: number;
+	// four pixels wide, over the critter's last column
+	frames: string[][];
+};
+
+export type Mood =
+	| "think"
+	| "read"
+	| "search"
+	| "write"
+	| "run"
+	| "web"
+	| "mcp"
+	| "chat"
+	| "work"
+	| "idle"
+	| "done"
+	| "failed"
+	| "killed";
+
+const PROPS: Record<Mood, Prop> = {
+	// a question, then a bulb that lights
+	think: {
+		top: 0,
+		frames: [
+			[".www", "...w", "..w.", "....", "..w."],
+			[".www", "...w", "..w.", "....", "..w."],
+			["....", ".www", "...w", "..w.", "....", "..w."],
+			[".yyy", ".yyy", "..y.", "..g."],
+		],
+	},
+	// a book, read line by line, then its page turning
+	read: {
+		top: 3,
+		frames: [
+			["wwww", "wggw", "wwww", "wwww", "rrrr"],
+			["wwww", "wwww", "wggw", "wwww", "rrrr"],
+			["wwww", "wwww", "wwww", "wggw", "rrrr"],
+			["...w", ".www", "wwww", "wwww", "rrrr"],
+		],
+	},
+	// a lens that looks about
+	search: {
+		top: 2,
+		frames: [
+			[".gg.", "gccg", ".gg.", "...n"],
+			["....", ".gg.", "gwcg", ".ggn"],
+			[".gg.", "gcwg", ".gg.", "...n"],
+			["....", ".gg.", "gccg", ".ggn"],
+		],
+	},
+	// a pencil and the line it leaves
+	write: {
+		top: 3,
+		frames: [
+			["...y", "..y.", ".y..", "g...", "...."],
+			["...y", "..y.", ".y..", "g...", "w..."],
+			["...r", "...y", "..y.", ".g..", "ww.."],
+			["...r", "...y", "...y", "..g.", "www."],
+		],
+	},
+	// a hammer: up, up, down with a spark
+	run: {
+		top: 3,
+		frames: [
+			[".ggg", "..n.", "..n.", "....", "...."],
+			[".ggg", "..n.", "..n.", "....", "...."],
+			["....", "...g", ".nng", "...g", "..y."],
+			["....", "...g", ".nng", ".y.g", "y..y"],
+		],
+	},
+	// a globe that turns
+	web: {
+		top: 3,
+		frames: [
+			[".ut.", "uttu", "utuu", ".uu."],
+			[".tu.", "ttuu", "tuut", ".uu."],
+			[".uu.", "tuut", "uutt", ".ut."],
+			[".uu.", "uutt", "uttu", ".tu."],
+		],
+	},
+	// a bolt
+	mcp: {
+		top: 2,
+		frames: [
+			["..yy", ".yy.", "yyyy", "..y.", ".y.."],
+			["..ww", ".ww.", "wwww", "..w.", ".w.."],
+			["..yy", ".yy.", "yyyy", "..y.", ".y.."],
+			["....", "....", "....", "....", "...."],
+		],
+	},
+	// a speech bubble
+	chat: {
+		top: 0,
+		frames: [
+			[".www", ".dww", ".www", ".w.."],
+			[".www", ".wdw", ".www", ".w.."],
+			[".www", ".wwd", ".www", ".w.."],
+			["....", "....", "....", "...."],
+		],
+	},
+	// a cog
+	work: {
+		top: 3,
+		frames: [
+			[".g.g", "..g.", ".g.g", "...."],
+			["..g.", ".ggg", "..g.", "...."],
+			[".g.g", "..g.", ".g.g", "...."],
+			["..g.", ".ggg", "..g.", "...."],
+		],
+	},
+	// a Z that floats up
+	idle: {
+		top: 0,
+		frames: [
+			["....", "cccc", "..c.", ".c..", "cccc"],
+			["cccc", "..c.", ".c..", "cccc"],
+		],
+	},
+	// a star
+	done: {
+		top: 0,
+		frames: [
+			["..y.", ".yyy", "..y.", "...."],
+			[".y.y", "..y.", ".y.y", "...."],
+		],
+	},
+	failed: { top: 0, frames: [[".r.r", "..r.", ".r.r"]] },
+	killed: { top: 0, frames: [[".ggg", ".ggg", ".ggg"]] },
+};
+
+const VERBS: Record<Mood, string[]> = {
+	think: ["pondering", "daydreaming", "brewing"],
+	read: ["reading", "bookworming", "skimming"],
+	search: ["sniffing", "digging", "hunting"],
+	write: ["scribbling", "typing", "doodling"],
+	run: ["hammering", "crunching", "tinkering"],
+	web: ["surfing", "exploring", "sailing"],
+	mcp: ["zapping", "plugged in", "buzzing"],
+	chat: ["chatting", "gossiping", "plotting"],
+	work: ["working", "juggling", "cooking"],
+	idle: ["snoozing"],
+	done: ["done!"],
+	failed: ["failed"],
+	killed: ["stopped"],
+};
+
+const TOOL_MOOD: Record<string, Mood> = {
+	Read: "read",
+	LSP: "read",
+	Skill: "read",
+	Grep: "search",
+	Glob: "search",
+	ToolSearch: "search",
+	Edit: "write",
+	Write: "write",
+	NotebookEdit: "write",
+	Bash: "run",
+	Monitor: "run",
+	WebSearch: "web",
+	WebFetch: "web",
+	Agent: "chat",
+	SendMessage: "chat",
+};
+
+export const moodOf = (a: AgentRow): Mood =>
+	a.status !== "running"
+		? a.status
+		: a.tool === undefined
+			? "think"
+			: a.tool.startsWith("mcp__")
+				? "mcp"
+				: (TOOL_MOOD[a.tool] ?? "work");
+
+export const isMoving = (mood: Mood) =>
+	mood !== "idle" && mood !== "done" && mood !== "failed" && mood !== "killed";
+
+const at = <T>(list: T[], i: number) => list[i % list.length] as T;
+
+// each critter's steps begin elsewhere, so a row of them does not march
+const phase = (look: number, t: number) => Math.floor(t / FRAME_MS) + look * 3;
+
+export const verbOf = (mood: Mood, look: number, t: number) => {
+	const verb = at(VERBS[mood], Math.floor(t / VERB_MS) + look);
+	return isMoving(mood)
+		? `${verb}${".".repeat(1 + (phase(look, t) % 3)).padEnd(3)}`
+		: verb;
+};
+
+const idHash = (id: string) =>
+	[...id].reduce((h, ch) => (h * 31 + (ch.codePointAt(0) ?? 0)) >>> 0, 7);
+
+// The look an agent gets: the critter its id points at, or the next that fewer
+// agents of the list have, in the first color none of those wears.
+export const lookFor = (id: string, list: AgentRow[]) => {
+	const from = idHash(id) % CRITTERS.length;
+	const taken = list.map(lookOf);
+	const sharing = (critter: number) =>
+		taken.filter((look) => look % CRITTERS.length === critter).length;
+	const critter = CRITTERS.map((_, i) => (from + i) % CRITTERS.length).reduce(
+		(best, next) => (sharing(next) < sharing(best) ? next : best),
+	);
+	for (let look = critter; look < LOOKS; look += CRITTERS.length) {
+		if (!taken.includes(look)) {
+			return look;
+		}
+	}
+	return critter;
+};
+
+// a row stored before agents had critters names none
+export const lookOf = (a: AgentRow) => a.look ?? idHash(a.id) % CRITTERS.length;
+
+export const critterOf = (look: number) => {
+	const critter = at(CRITTERS, look);
+	const coat = Math.floor(look / CRITTERS.length) % COATS;
+	return { ...critter, color: critter.coats[coat - 1] ?? critter.color };
+};
+
+// The sprite's pixels at t, each a color or undefined for the pane's own.
+export const spritePixels = (look: number, mood: Mood, t: number) => {
+	const critter = critterOf(look);
+	const step = phase(look, t);
+	const isMove = isMoving(mood);
+	// at work it hops, a pixel up every other step
+	const top = isMove && step % 2 === 1 ? 0 : 1;
+	const isShut = mood === "idle" || (isMove && step % 14 === 0);
+	const body = mood === "killed" ? C.surface2 : critter.color;
+	const grid = Array.from({ length: PIXEL_ROWS }, () =>
+		new Array<string | undefined>(SPRITE_COLUMNS).fill(undefined),
+	);
+	const paint = (rows: string[], x: number, y: number) => {
+		for (const [r, row] of rows.entries()) {
+			for (const [c, ink] of [...row].entries()) {
+				const line = grid[y + r];
+				if (ink !== "." && line !== undefined && x + c < SPRITE_COLUMNS) {
+					line[x + c] =
+						ink === "b" ? body : ink === "e" && isShut ? INK.g : INK[ink];
+				}
+			}
+		}
+	};
+	paint([...critter.body, critter.legs[isMove ? step % 2 : 0] ?? ""], 0, top);
+	const prop = PROPS[mood];
+	// at rest the pane is drawn once a second at most
+	const frame = isMove ? step : Math.floor(t / 1000) + look;
+	paint(at(prop.frames, frame), SPRITE_COLUMNS - 4, prop.top);
+	return grid;
+};
+
+export type SpriteRun = { text: string; color?: string; back?: string };
+
+// The pixels as rows of half blocks, cells painted alike joined in one run.
+export const spriteRows = (look: number, mood: Mood, t: number) => {
+	const grid = spritePixels(look, mood, t);
+	return Array.from({ length: SPRITE_ROWS }, (_, r) => {
+		const runs: SpriteRun[] = [];
+		for (let c = 0; c < SPRITE_COLUMNS; c++) {
+			const up = grid[r * 2]?.[c];
+			const down = grid[r * 2 + 1]?.[c];
+			const cell: SpriteRun =
+				up === undefined && down === undefined
+					? { text: " " }
+					: up === down
+						? { text: "█", color: up }
+						: up === undefined
+							? { text: "▄", color: down }
+							: {
+									text: "▀",
+									color: up,
+									...(down === undefined ? {} : { back: down }),
+								};
+			const last = runs.at(-1);
+			if (
+				last?.text.endsWith(cell.text) &&
+				last.color === cell.color &&
+				last.back === cell.back
+			) {
+				last.text += cell.text;
+			} else {
+				runs.push(cell);
+			}
+		}
+		return runs;
+	});
+};

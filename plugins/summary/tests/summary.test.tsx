@@ -6,6 +6,7 @@ import { cells, wrap } from "../hooks/format";
 import { HISTORY_ROWS } from "../hooks/history";
 import { remoteRepo } from "../hooks/pr";
 import { rainSpeed } from "../hooks/rain";
+import { SPRITE_ROWS } from "../hooks/sprites";
 import { C } from "../hooks/theme";
 
 const HINT = {
@@ -305,7 +306,7 @@ const setup = async (
 	};
 };
 
-test("agents draw no rows, the header counts those running and the background shells", async ($, on) => {
+test("the header counts the agents running and the background shells", async ($, on) => {
 	const { clock, live, results } = await setup($, on);
 	await $.agent.spawn(spawn("PR 리뷰", "reviewer"));
 	await $.agent.spawn(spawn("오타 검사", "typo-checker", { name: "typo" }));
@@ -341,14 +342,13 @@ test("agents draw no rows, the header counts those running and the background sh
 				text: new RegExp(`^${SPIN} bun test --watch {2}bg 0s$`),
 			}),
 		).toBeDefined();
-		// Claude Code's own footer lists the agents
-		for (const text of [
-			/agents & jobs/,
-			/reviewer|typo|PR 리뷰|오타 검사/,
-			/^● shell/,
-		]) {
-			expect(await ui.find({ type: "Text", text })).toBeUndefined();
-		}
+		// the agent at work has its card; the one that ended 23 s ago has none
+		// left, and the shell never had one
+		expect(await ui.findAll({ type: "Text", text: /^reviewer$/ })).toHaveLength(
+			1,
+		);
+		expect(await ui.find({ type: "Text", text: /^typo$/ })).toBeUndefined();
+		expect(await ui.find({ type: "Text", text: /^● shell/ })).toBeUndefined();
 		await ui.unmount();
 	}
 });
@@ -808,7 +808,7 @@ test("mcp lists servers newest first with calls, last tool and result", async ($
 		await ui.press({ key: "mcp-down" });
 		expect(await ui.find({ text: /^mcp {2}2-4\/4$/ })).toBeDefined();
 		expect(await ui.find({ text: /^✓ docs ×1 read 5s$/ })).toBeDefined();
-		expect(await ui.find({ text: /atlassian/ })).toBeUndefined();
+		expect(await ui.find({ text: /atlassian ×/ })).toBeUndefined();
 		await ui.press({ key: "mcp-up" });
 		expect(await ui.find({ text: /docs/ })).toBeUndefined();
 		await ui.unmount();
@@ -1217,6 +1217,24 @@ test("with crons scheduled, the list moves down by scheduled's rows", async ($, 
 	await draw($, 100);
 	// scheduled: title, three crons, a blank row; recent of no work
 	const top = 2 + 5 + 3 + 1;
+
+	await wheel($, top - 1);
+	expect(moves).toHaveLength(1);
+	await wheel($, top);
+	expect(historyAt()).toBe(1);
+	expect(moves).toHaveLength(1);
+});
+
+test("with agents at work, the list moves down by the rows of their cards", async ($, on) => {
+	const { historyAt, moves } = await setup($, on);
+	for (const name of ["one", "two", "three"]) {
+		await $.agent.spawn(spawn(name, "general-purpose", { name }));
+	}
+	await echo($, HISTORY_ROWS + 1);
+	await draw($, 60);
+	// agents: title, two rows of cards with a blank row between, a blank row;
+	// recent of no work
+	const top = 2 + (1 + 2 * SPRITE_ROWS + 1 + 1) + 3 + 1;
 
 	await wheel($, top - 1);
 	expect(moves).toHaveLength(1);

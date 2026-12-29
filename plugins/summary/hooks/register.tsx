@@ -36,7 +36,7 @@ import {
 	HISTORY_ROWS,
 	listed,
 } from "./history";
-import { paneView } from "./pane";
+import { type Cards, paneView } from "./pane";
 import { readPullRequest } from "./pr";
 import {
 	newRain,
@@ -47,9 +47,11 @@ import {
 	rainMessage,
 	rainSpeed,
 } from "./rain";
+import { lookFor } from "./sprites";
 import {
 	end,
 	isBusy,
+	isGone,
 	isLive,
 	isOpenRun,
 	isRunning,
@@ -120,7 +122,8 @@ const commands = atom({ plugin: "summary", key: "commands" } as const, []);
 
 const historyAt = atom({ plugin: "summary", key: "historyAt" } as const, 0);
 
-// the first cron and MCP server their boxes show
+// the first cron and MCP server their boxes show, and the first line of the
+// agents' cards once they scrolled
 const scrollAt = atom({ plugin: "summary", key: "scrollAt" } as const, {
 	crons: 0,
 	mcp: 0,
@@ -388,25 +391,39 @@ const scrollHistory = async ($: EngineInterface, by: number) => {
 	}
 };
 
-// a box of SHOWN rows moved by `by`, kept within its list
+// A box of SHOWN rows moved by `by`, kept within its list; whether the rows in
+// view changed.
 const scrollShown = async (
 	$: EngineInterface,
-	box: "crons" | "mcp",
+	box: "crons" | "mcp" | "agents",
 	count: number,
 	by: number,
 ) => {
-	const from = (await read($, scrollAt))[box];
+	const at = (await read($, scrollAt))[box] ?? 0;
+	// from the row drawn first: the list may have shrunk since
+	const from = clampScroll(at, count, SHOWN);
 	const next = clampScroll(from + by, count, SHOWN);
-	if (next !== from) {
+	if (next !== at) {
 		// each field named: a value stored while background work had a box of
 		// its own still carries that box's
-		await update($, scrollAt, ({ crons, mcp }) => ({
+		await update($, scrollAt, ({ crons, mcp, agents }) => ({
 			crons,
 			mcp,
+			...(agents === undefined ? {} : { agents }),
 			[box]: next,
 		}));
 	}
+	return next !== from;
 };
+
+// the agents' cards moved by `by` lines of `perRow`
+const scrollAgents = async ($: EngineInterface, perRow: number, by: number) =>
+	scrollShown(
+		$,
+		"agents",
+		Math.ceil((await read($, agents)).length / perRow),
+		by,
+	);
 
 // A new command goes on top. A list at its top follows the newest; one
 // scrolled down keeps the rows in view where they are.
@@ -695,7 +712,9 @@ const discover = async ($: EngineInterface, id: string, model: string) => {
 		...(info.name === undefined ? {} : { name: info.name }),
 	};
 	await update($, agents, (list) =>
-		list.some((a) => a.id === id) ? list : [...list, row],
+		list.some((a) => a.id === id)
+			? list
+			: [...list, { ...row, look: lookFor(id, list) }],
 	);
 	await update($, now, () => row.startedAt);
 };
@@ -899,6 +918,8 @@ export const register: Register = (on) => {
 	let paneTop = 0;
 	// the commands list's first row in the tree as the pane last drew it
 	let historyTop: number | undefined;
+	// the agents' cards in the tree as the pane last drew it
+	let cards: Cards = { top: 0, rows: 0, perRow: 1 };
 
 	on("session.start", async ($, e, next) => {
 		const key = await syncChord($);
@@ -1030,11 +1051,15 @@ export const register: Register = (on) => {
 			}
 		});
 		$.clock.every(1000, async () => {
+			const t = await $.clock.now();
+			if ((await read($, agents)).some((a) => isGone(a, t))) {
+				await update($, agents, (list) => list.filter((a) => !isGone(a, t)));
+				await scrollAgents($, cards.perRow, 0);
+			}
 			const rows = await read($, agents);
 			if (!rows.some(isLive)) {
 				return;
 			}
-			const t = await $.clock.now();
 			const live = new Map(
 				(await $.agent.list()).map((a) => [a.id, STATUS[a.status]]),
 			);
@@ -1083,10 +1108,12 @@ export const register: Register = (on) => {
 			status: "running",
 			...(e.name === undefined ? {} : { name: e.name }),
 		};
-		await update($, agents, (list) => [
-			...list.filter((a) => a.id !== row.id),
-			row,
-		]);
+		await update($, agents, (list) => {
+			const rest = list.filter((a) => a.id !== row.id);
+			// one resumed keeps its look, whoever has left since it got it
+			const was = list.find((a) => a.id === row.id);
+			return [...rest, { ...row, look: was?.look ?? lookFor(row.id, rest) }];
+		});
 		await update($, now, () => row.startedAt);
 
 		return ran;
@@ -1319,6 +1346,9 @@ export const register: Register = (on) => {
 		}
 		if (e.origin.kind === "composer" || e.origin.kind === "bridge") {
 			await update($, agents, (list) => list.filter(isLive));
+			// kept past the end, the place would hide the first of the agents to
+			// come
+			await scrollAgents($, cards.perRow, 0);
 			if ((await read($, alerts)).length > 0) {
 				await update($, alerts, () => []);
 			}
@@ -1377,26 +1407,34 @@ export const register: Register = (on) => {
 		return closed;
 	}).catch((_, e, next) => next(e));
 
-	// A wheel tick over the command list, where the pane last drew it, scrolls
-	// the list and keeps the pane window where it is; anywhere else, or with
-	// nothing to scroll, the pane moves.
+	// A wheel tick over the command list or the agents' cards, where the pane
+	// last drew them, scrolls those and keeps the pane window where it is;
+	// anywhere else, or with nothing to scroll, the pane moves. The cards lead
+	// the pane, so at either end they let it move too: held there, the wheel
+	// would not get past them to the boxes below.
 	on(
 		"ui.scroll",
 		{ component: "Pane", requestId: PANE },
 		async ($, e, next) => {
-			const count = await listedCount($);
-			if (
-				e.pointer === undefined ||
-				historyTop === undefined ||
-				count <= HISTORY_ROWS
-			) {
+			if (e.pointer === undefined) {
 				return next(e);
 			}
 			// the window's row now: e.offset less e.by, unless clamped at an edge
 			const last = Math.max(0, e.contentRows - e.bodyRows);
 			const top = e.offset > 0 && e.offset < last ? e.offset - e.by : paneTop;
-			const row = top + e.pointer.row - historyTop;
-			if (row < 0 || row >= HISTORY_ROWS) {
+			const row = top + e.pointer.row;
+			if (row >= cards.top && row < cards.top + cards.rows) {
+				// a line however many rows the ticks add up to: it is a card high
+				return (await scrollAgents($, cards.perRow, Math.sign(e.by)))
+					? {}
+					: next(e);
+			}
+			if (
+				historyTop === undefined ||
+				row < historyTop ||
+				row >= historyTop + HISTORY_ROWS ||
+				(await listedCount($)) <= HISTORY_ROWS
+			) {
 				return next(e);
 			}
 			await scrollHistory($, e.by);
@@ -1454,6 +1492,11 @@ export const register: Register = (on) => {
 			mcpAt: (await read($, scrollAt)).mcp,
 			onMcpScroll: async (by) =>
 				scrollShown($, "mcp", (await read($, mcp)).length, by),
+			agentsAt: (await read($, scrollAt)).agents ?? 0,
+			onAgentsScroll: (by, perRow) => scrollAgents($, perRow, by),
+			onCards: (drawn) => {
+				cards = drawn;
+			},
 			onHistoryTop: (row) => {
 				historyTop = row;
 			},

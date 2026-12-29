@@ -9,6 +9,10 @@ export type AgentRow = {
 	status: "running" | "idle" | "done" | "failed" | "killed";
 	tool?: string;
 	listed?: boolean;
+	// what it looks like in the agents section: its critter's index + 10 * its
+	// color's, color 0 the critter's own; absent on a row stored before agents
+	// had one
+	look?: number;
 };
 
 export type WorkItem = {
@@ -157,8 +161,9 @@ declare module "claude-code" {
 			commands: CommandRun[];
 			historyAt: number;
 			// a value stored while background work had a box of its own also
-			// holds tasks, which nothing reads
-			scrollAt: { crons: number; mcp: number };
+			// holds tasks, which nothing reads; one stored before the agents'
+			// cards scrolled has no agents, their first line shown
+			scrollAt: { crons: number; mcp: number; agents?: number };
 			mcp: McpServer[];
 			rtk: RtkState;
 		};

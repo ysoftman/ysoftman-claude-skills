@@ -31,6 +31,14 @@ export const isLive = (a: AgentRow) =>
 export const end = (a: AgentRow, t: number) =>
 	a.status === "running" ? t : (a.endedAt ?? t);
 
+// how long the card of an agent that ended stays, to be seen ending
+const ENDED_MS = 10_000;
+
+// An agent whose card has shown its end long enough. A failed one stays until
+// the next prompt: nothing else in the pane says it failed.
+export const isGone = (a: AgentRow, t: number) =>
+	!isLive(a) && a.status !== "failed" && t - end(a, t) >= ENDED_MS;
+
 export const sync = (
 	a: AgentRow,
 	live: AgentRow["status"] | undefined,
@@ -44,8 +52,13 @@ export const sync = (
 		return a;
 	}
 	const status = live ?? "done";
+	const { tool, ...rest } = a;
 	return {
-		...a,
+		...rest,
+		// one that wakes has called no tool yet: the last is its turn's before
+		...(tool === undefined || (status === "running" && a.status !== "running")
+			? {}
+			: { tool }),
 		listed: true,
 		status,
 		...(status === "running" ? {} : { endedAt: end(a, t) }),

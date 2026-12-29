@@ -1,0 +1,592 @@
+import type { Elements, On } from "claude-code";
+import type { Engine } from "claude-code/testing";
+import { expect, mock, test } from "claude-code/testing";
+import { agentRows, agentsBox, cardRows } from "../hooks/agents";
+import { cells } from "../hooks/format";
+import { HISTORY_ROWS } from "../hooks/history";
+import { SPRITE_ROWS } from "../hooks/sprites";
+import type { AgentRow } from "../types";
+
+const SURFACES = ["terminal", "desktop"] as const;
+type Surface = (typeof SURFACES)[number];
+
+// two cards a line, and one
+const WIDE = 60;
+const NARROW = 40;
+
+// a line of cards and the blank row under it
+const LINE = SPRITE_ROWS + 1;
+
+// the header and its rule, then the section's title
+const CARDS_TOP = 3;
+
+const agent = (
+	id: string,
+	status: AgentRow["status"] = "running",
+): AgentRow => ({
+	id,
+	label: id,
+	model: "opus-5-6",
+	description: `${id} task`,
+	startedAt: 0,
+	status,
+	look: 0,
+	...(status === "running" ? {} : { endedAt: 1_000 }),
+});
+
+const crew = (n: number, status?: AgentRow["status"]) =>
+	Array.from({ length: n }, (_, i) => agent(`n${i + 1}`, status));
+
+type Drawn = {
+	type?: string;
+	props?: Record<string, unknown>;
+	children?: (Drawn | string)[];
+};
+
+const kids = (d: Drawn) =>
+	(d.children ?? []).filter(
+		(c): c is Drawn => typeof c === "object" && c !== null,
+	);
+
+const text = (d: Drawn | string): string =>
+	typeof d === "string" ? d : (d.children ?? []).map(text).join("");
+
+const all = (d: Drawn): Drawn[] => [d, ...kids(d).flatMap(all)];
+
+// the labels of the cards drawn, line by line
+const linesOf = (root: Drawn) => {
+	const isCard = (d: Drawn) => d.props?.height === SPRITE_ROWS;
+	return all(root)
+		.map((d) => kids(d).filter(isCard))
+		.filter((cards) => cards.length > 0)
+		.map((cards) =>
+			cards.map((card) => text(kids(kids(card)[1] ?? {})[0] ?? "")),
+		);
+};
+
+const titleOf = (root: Drawn) =>
+	all(root)
+		.filter((d) => d.type === "Text")
+		.map(text)
+		.find((s) => s.startsWith("agents"));
+
+// the rows a tree takes where no text wraps
+const rowsOf = (d: Drawn): number => {
+	const p = d.props ?? {};
+	const n = (key: string) => (p[key] ?? 0) as number;
+	const rows = kids(d).map(rowsOf);
+	const inside =
+		d.type !== "Box"
+			? 1
+			: p.height !== undefined
+				? n("height")
+				: p.flexDirection === "column"
+					? rows.reduce((a, b) => a + b, 0) +
+						n("rowGap") * Math.max(0, rows.length - 1)
+					: Math.max(0, ...rows);
+	return inside + n("marginTop") + n("marginBottom");
+};
+
+// `stored`: what the host holds as the test starts, a write landing on it
+const setup = ($: Engine, on: On, stored: Record<string, unknown> = {}) => {
+	mock.clock(on, { now: 1_000_000 });
+	const held = new Map(
+		Object.entries(stored).map(([key, value]) => [key, { value, version: 1 }]),
+	);
+	on("state.get", (_, e, next) => {
+		const now = held.get(e.key);
+		return now === undefined ? next(e) : { value: now as never };
+	});
+	on("state.set", (_, e) => {
+		const version = held.get(e.key)?.version ?? 0;
+		if (e.ifVersion !== undefined && e.ifVersion !== version) {
+			return { value: { isSet: false as const, version } };
+		}
+		held.set(e.key, { value: e.value, version: version + 1 });
+		return { value: { isSet: true as const, version: version + 1 } };
+	});
+	on("tool.call", () => ({ result: "ok" }) as never);
+	on("classic.Stop", () => ({}));
+	on("prompt.submit", (_, e) => ({ text: e.text }));
+	let n = 0;
+	on("agent.spawn", () => ({ model: "claude-opus-5-6", agentId: `a${++n}` }));
+	// the engine beneath the wheel: the pane window moves
+	const moves: number[] = [];
+	on("ui.scroll", (_, e) => {
+		moves.push(e.by);
+		return {};
+	});
+
+	const mount = (surface: Surface, bodyColumns: number, offset = 0) =>
+		$.ui.mount({
+			plugin: "summary",
+			surface,
+			component: "Pane",
+			requestId: "summary",
+			props: {
+				title: "summary",
+				isFocused: false,
+				bodyColumns,
+				placement: "dock",
+				scroll: { offset, bodyRows: 40 },
+				view: {},
+			},
+		});
+	const drawn = async (surface: Surface, bodyColumns: number, offset = 0) => {
+		const ui = await mount(surface, bodyColumns, offset);
+		const root = (await ui.drawn()) as unknown as Drawn;
+		await ui.unmount();
+		return root;
+	};
+	const press = async (surface: Surface, bodyColumns: number, key: string) => {
+		const ui = await mount(surface, bodyColumns);
+		await ui.press({ key });
+		await ui.unmount();
+	};
+	// a wheel tick over the body's row `row`, in a pane that fits its window
+	// unless `view` says otherwise
+	const wheel = (
+		row: number | undefined,
+		by: number,
+		view = { offset: 0, contentRows: 40 },
+	) =>
+		$.ui.scroll({
+			component: "Pane",
+			requestId: "summary",
+			offset: view.offset,
+			by,
+			bodyRows: 40,
+			contentRows: view.contentRows,
+			origin: { kind: "person" },
+			...(row === undefined ? {} : { pointer: { column: 5, row } }),
+		});
+	return {
+		drawn,
+		held: (key: string) => held.get(key)?.value,
+		mount,
+		moves,
+		press,
+		set: (key: string, value: unknown) =>
+			held.set(key, { value, version: (held.get(key)?.version ?? 0) + 1 }),
+		wheel,
+	};
+};
+
+test("▼ brings every agent into view a line at a time, ▲ goes back", async ($, on) => {
+	const { drawn, press } = setup($, on);
+	for (const { label } of crew(9)) {
+		await $.agent.spawn({
+			tool_use_id: `tu-${label}`,
+			prompt: "do it",
+			description: `${label} task`,
+			subagentType: "general-purpose",
+			provider: { plugin: "engine", tier: "core" },
+			parentModel: "claude-opus-5-6",
+			background: true,
+			fork: false,
+			name: label,
+		} as never);
+	}
+	for (const surface of SURFACES) {
+		for (const [columns, places] of [
+			[WIDE, ["1-6", "3-8", "5-9"]],
+			[NARROW, ["1-3", "2-4", "3-5", "4-6", "5-7", "6-8", "7-9"]],
+		] as const) {
+			const seen = new Set<string>();
+			for (const [i, place] of places.entries()) {
+				if (i > 0) {
+					await press(surface, columns, "agents-down");
+				}
+				const root = await drawn(surface, columns);
+				expect(titleOf(root)).toMatch(new RegExp(`^agents {2}${place}/9`));
+				const lines = linesOf(root);
+				expect(lines).toHaveLength(3);
+				for (const label of lines.flat()) {
+					seen.add(label);
+				}
+				// a button with nowhere to go is dim
+				const dim = (key: string) =>
+					all(root).find((d) => d.type === "Button" && d.props?.key === key)
+						?.props?.dimColor;
+				expect([dim("agents-up"), dim("agents-down")]).toEqual([
+					i === 0,
+					i === places.length - 1,
+				]);
+			}
+			expect([...seen].sort()).toEqual(crew(9).map((a) => a.label));
+			// one more at the end stays there
+			await press(surface, columns, "agents-down");
+			expect(titleOf(await drawn(surface, columns))).toContain(
+				` ${places.at(-1)}/9`,
+			);
+			for (const _ of places) {
+				await press(surface, columns, "agents-up");
+			}
+			expect(titleOf(await drawn(surface, columns))).toContain(
+				` ${places[0]}/9`,
+			);
+		}
+	}
+});
+
+test("three lines of cards or fewer draw no ▲/▼ and no place", async ($, on) => {
+	const { drawn, moves, set, wheel } = setup($, on);
+	for (const surface of SURFACES) {
+		for (const [columns, count] of [
+			[WIDE, 6],
+			[NARROW, 3],
+		] as const) {
+			set("agents", crew(count));
+			const root = await drawn(surface, columns);
+			expect(titleOf(root)).toBe(`agents  ${count} running`);
+			expect(linesOf(root).flat()).toEqual(crew(count).map((a) => a.label));
+			expect(
+				all(root).filter((d) => String(d.props?.key).startsWith("agents-")),
+			).toEqual([]);
+			// nothing to scroll: the pane moves
+			await wheel(CARDS_TOP, 1);
+			expect(moves.splice(0)).toEqual([1]);
+
+			set("agents", crew(count + 1));
+			const more = await drawn(surface, columns);
+			expect(titleOf(more)).toBe(
+				`agents  1-${count}/${count + 1} · ${count + 1} running`,
+			);
+			expect(all(more).some((d) => /more agents/.test(text(d)))).toBe(false);
+		}
+	}
+});
+
+test("the wheel moves the cards a line when over them, the pane elsewhere and past either end", async ($, on) => {
+	const { drawn, held, moves, set, wheel } = setup($, on, {
+		agents: crew(9),
+	});
+	const at = () => (held("scrollAt") as { agents?: number })?.agents ?? 0;
+	for (const surface of SURFACES) {
+		for (const [columns, last] of [
+			[WIDE, 2],
+			[NARROW, 6],
+		] as const) {
+			set("scrollAt", { crons: 0, mcp: 0 });
+			await drawn(surface, columns);
+			const bottom = CARDS_TOP + 3 * LINE - 2;
+
+			// the title, the blank row under the cards, and no pointer at all
+			for (const row of [CARDS_TOP - 1, bottom + 1, undefined]) {
+				await wheel(row, 1);
+			}
+			expect(moves.splice(0)).toEqual([1, 1, 1]);
+			expect(at()).toBe(0);
+
+			// at the top the wheel up is the pane's
+			await wheel(CARDS_TOP, -1);
+			expect(moves.splice(0)).toEqual([-1]);
+
+			// the first row of the cards and their last, ticks summed or not
+			await wheel(CARDS_TOP, 1);
+			expect(at()).toBe(1);
+			await wheel(bottom, 4);
+			expect(at()).toBe(2);
+			// the blank row between two lines
+			await wheel(CARDS_TOP + SPRITE_ROWS, -3);
+			expect(at()).toBe(1);
+			for (let i = 1; i < last; i++) {
+				await wheel(CARDS_TOP, 1);
+			}
+			expect(at()).toBe(last);
+			expect(moves).toEqual([]);
+
+			// at the end the wheel down is the pane's, whole
+			await wheel(CARDS_TOP, 3);
+			expect(at()).toBe(last);
+			expect(moves.splice(0)).toEqual([3]);
+		}
+	}
+});
+
+test("in a pane window moved down the wheel finds the cards where they show", async ($, on) => {
+	const { drawn, held, moves, wheel } = setup($, on, { agents: crew(9) });
+	// the window 5 rows down the tree, the wheel asking for one more
+	await drawn("terminal", WIDE, 5);
+	const view = { offset: 6, contentRows: 80 };
+	const bottom = CARDS_TOP + 3 * LINE - 2;
+	await wheel(bottom - 5 + 1, 1, view);
+	expect(moves.splice(0)).toEqual([1]);
+	await wheel(bottom - 5, 1, view);
+	expect(moves).toEqual([]);
+	expect(held("scrollAt")).toEqual({ crons: 0, mcp: 0, agents: 1 });
+});
+
+test("with cards past those shown, the wheel still finds the commands list", async ($, on) => {
+	const { drawn, held, moves, press, set, wheel } = setup($, on, {
+		agents: crew(9),
+	});
+	for (let i = 0; i <= HISTORY_ROWS; i++) {
+		await $.tool.call({ tool: "Bash", command: `echo ${i}` } as never);
+	}
+	const isCommands = (d: Drawn) =>
+		all(d).some((c) => c.type === "Text" && text(c) === "commands");
+	for (const surface of SURFACES) {
+		for (const columns of [30, NARROW, WIDE, 100]) {
+			for (const scroll of [false, true]) {
+				set("scrollAt", { crons: 0, mcp: 0 });
+				set("historyAt", 0);
+				if (scroll) {
+					await press(surface, columns, "agents-down");
+				}
+				const root = await drawn(surface, columns);
+				const boxes = kids(root);
+				// the rows above the commands box as drawn, then its title
+				const top =
+					boxes
+						.slice(0, boxes.findIndex(isCommands))
+						.reduce((sum, box) => sum + rowsOf(box), 0) + 1;
+
+				await wheel(top - 1, 1);
+				expect(moves.splice(0)).toEqual([1]);
+				expect(held("historyAt")).toBe(0);
+				await wheel(top, 1);
+				expect(held("historyAt")).toBe(1);
+				await wheel(top + HISTORY_ROWS - 1, -1);
+				expect(held("historyAt")).toBe(0);
+				expect(moves).toEqual([]);
+				// the cards stayed where they were
+				expect(held("scrollAt")).toEqual({
+					crons: 0,
+					mcp: 0,
+					...(scroll ? { agents: 1 } : {}),
+				});
+			}
+		}
+	}
+});
+
+test("past the cards shown, those at work come first, then the idle, then the ended", async ($, on) => {
+	const mixed = [
+		agent("done1", "done"),
+		agent("idle1", "idle"),
+		agent("run1"),
+		agent("failed1", "failed"),
+		agent("run2"),
+		agent("idle2", "idle"),
+	];
+	const { drawn, set } = setup($, on);
+	for (const surface of SURFACES) {
+		// what fits stays in the order it began
+		set("agents", mixed);
+		set("scrollAt", { crons: 0, mcp: 0 });
+		expect(linesOf(await drawn(surface, WIDE))).toEqual([
+			["done1", "idle1"],
+			["run1", "failed1"],
+			["run2", "idle2"],
+		]);
+
+		set("agents", [...mixed, agent("killed1", "killed"), agent("run3")]);
+		expect(linesOf(await drawn(surface, WIDE))).toEqual([
+			["run1", "run2"],
+			["run3", "idle1"],
+			["idle2", "done1"],
+		]);
+		set("scrollAt", { crons: 0, mcp: 0, agents: 1 });
+		expect(linesOf(await drawn(surface, WIDE))).toEqual([
+			["run3", "idle1"],
+			["idle2", "done1"],
+			["failed1", "killed1"],
+		]);
+		// one card a line, the first six no longer fit either
+		set("agents", mixed);
+		set("scrollAt", { crons: 0, mcp: 0 });
+		expect(linesOf(await drawn(surface, NARROW))).toEqual([
+			["run1"],
+			["run2"],
+			["idle1"],
+		]);
+	}
+});
+
+test("a place past the end of a shorter list is drawn, and left, from its last line", async ($, on) => {
+	const { drawn, held, moves, press, set, wheel } = setup($, on);
+	for (const surface of SURFACES) {
+		set("agents", crew(9));
+		set("scrollAt", { crons: 0, mcp: 0, agents: 4 });
+		expect(titleOf(await drawn(surface, WIDE))).toContain(" 5-9/9 ");
+		// the first ▲ moves the cards at once
+		await press(surface, WIDE, "agents-up");
+		expect(held("scrollAt")).toEqual({ crons: 0, mcp: 0, agents: 1 });
+
+		// the wheel down has nowhere to go either
+		set("scrollAt", { crons: 0, mcp: 0, agents: 4 });
+		await drawn(surface, WIDE);
+		await wheel(CARDS_TOP, 1);
+		expect(moves.splice(0)).toEqual([1]);
+	}
+});
+
+test("a prompt that clears the ended agents takes the place back with them", async ($, on) => {
+	const { drawn, held, set } = setup($, on, {
+		agents: [agent("run1"), ...crew(8, "done")],
+		scrollAt: { crons: 0, mcp: 0, agents: 2 },
+	});
+	expect(titleOf(await drawn("terminal", WIDE))).toContain(" 5-9/9 ");
+	await $.prompt.submit({
+		text: "next",
+		wait: false,
+		origin: { kind: "composer" },
+	});
+	expect((held("agents") as AgentRow[]).map((a) => a.id)).toEqual(["run1"]);
+	// the agents to come are seen from the first
+	set("agents", crew(9));
+	for (const surface of SURFACES) {
+		expect(titleOf(await drawn(surface, WIDE))).toContain(" 1-6/9 ");
+	}
+});
+
+test("a scrollAt stored before the cards scrolled works, and the boxes keep each other's place", async ($, on) => {
+	const { drawn, held, press, set } = setup($, on, { agents: crew(9) });
+	await $.classic.Stop({
+		stop_hook_active: false,
+		background_tasks: [],
+		session_crons: ["1", "2", "3", "4", "5"].map((id) => ({
+			id,
+			schedule: `0 ${id} * * *`,
+			recurring: true,
+			prompt: `/job ${id}`,
+		})),
+	} as never);
+	for (const surface of SURFACES) {
+		set("scrollAt", { crons: 0, mcp: 0 });
+		expect(titleOf(await drawn(surface, WIDE))).toContain(" 1-6/9 ");
+		// a box moved alone writes no place for the cards
+		await press(surface, WIDE, "crons-down");
+		expect(Object.keys(held("scrollAt") as object).sort()).toEqual([
+			"crons",
+			"mcp",
+		]);
+		await press(surface, WIDE, "agents-down");
+		expect(held("scrollAt")).toEqual({ crons: 1, mcp: 0, agents: 1 });
+		await press(surface, WIDE, "crons-down");
+		expect(held("scrollAt")).toEqual({ crons: 2, mcp: 0, agents: 1 });
+	}
+});
+
+// a test a surface: 852 trees each
+for (const surface of SURFACES) {
+	test(`the section takes the rows agentRows says at any width and count (${surface})`, async ($, on) => {
+		let els: Elements[Surface] | undefined;
+		on("ui.render", { component: "Pane", requestId: "els" }, ($, e) => {
+			const found = $.ui.resolve(e);
+			els = found as Elements[Surface];
+			const { Text } = found;
+			return <Text>els</Text>;
+		});
+		const ui = await $.ui.mount({
+			plugin: "summary",
+			surface,
+			component: "Pane",
+			requestId: "els",
+			props: {
+				title: "els",
+				isFocused: false,
+				bodyColumns: 100,
+				placement: "dock",
+				scroll: { offset: 0, bodyRows: 40 },
+				view: {},
+			},
+		});
+		await ui.unmount();
+		// every status at once, for the longest note
+		const statuses = ["running", "idle", "done", "failed", "killed"] as const;
+		const lists = Array.from({ length: 12 }, (_, i) =>
+			crew(i + 1).map((a, j) => agent(a.id, statuses[j % statuses.length])),
+		);
+		const wrong: string[] = [];
+		for (let width = 30; width <= 100; width++) {
+			const inner = width - 2;
+			for (const list of lists) {
+				const box = agentsBox({
+					els: els as Elements[Surface],
+					t: 1_000_000,
+					inner,
+					list,
+					// the last place, the longest to write
+					offset: 99,
+					onScroll: () => undefined,
+				}) as unknown as Drawn;
+				const [title, cards] = kids(box);
+				// the title, its rule and the buttons fill the row, none wraps
+				const parts = kids(title ?? {}).map((d) =>
+					d.type === "Box" ? "▲ ▼" : text(d),
+				);
+				if (
+					rowsOf(box) !== agentRows(list, inner) ||
+					rowsOf(cards ?? {}) !== cardRows(list, inner) ||
+					rowsOf(title ?? {}) !== 1 ||
+					!/^─{3,}$/.test(parts[1] ?? "") ||
+					cells(parts.join(" ")) !== inner
+				) {
+					wrong.push(`${width} columns, ${list.length} agents`);
+				}
+			}
+		}
+		expect(wrong).toEqual([]);
+	});
+}
+
+test("where the counts once went under the title, the section still takes the rows agentRows says", async ($, on) => {
+	const { drawn, set } = setup($, on);
+	const two = [agent("run1"), agent("done1", "done")];
+	const five = [
+		agent("run1"),
+		agent("idle1", "idle"),
+		agent("done1", "done"),
+		agent("failed1", "failed"),
+		agent("killed1", "killed"),
+	];
+	const cases: [number, AgentRow[]][] = [
+		[30, two],
+		[60, five],
+		// the counts once took two rows there
+		...Array.from({ length: 22 }, (_, i): [number, AgentRow[]] => [
+			30 + i,
+			five,
+		]),
+	];
+	for (const surface of SURFACES) {
+		for (const [columns, list] of cases) {
+			set("agents", list);
+			// under the header and its rule
+			const section = kids(await drawn(surface, columns))[2] ?? {};
+			expect(titleOf(section)).toMatch(/^agents {2}/);
+			expect([columns, rowsOf(kids(section)[0] ?? {})]).toEqual([columns, 1]);
+			expect([columns, rowsOf(section)]).toEqual([
+				columns,
+				agentRows(list, columns - 2),
+			]);
+		}
+	}
+});
+
+test("counts that do not fit the title's row are left out from the last, failures among the first", async ($, on) => {
+	const { drawn } = setup($, on, {
+		agents: [
+			...crew(4),
+			agent("idle1", "idle"),
+			agent("done1", "done"),
+			agent("failed1", "failed"),
+			agent("killed1", "killed"),
+		],
+	});
+	for (const surface of SURFACES) {
+		for (const [columns, title] of [
+			[
+				100,
+				"agents  1-6/8 · 4 running · 1 failed · 1 idle · 1 done · 1 stopped",
+			],
+			[WIDE, "agents  1-6/8 · 4 running · 1 failed · 1 idle"],
+			[NARROW, "agents  1-3/8 · 4 running"],
+			[30, "agents  1-3/8"],
+		] as const) {
+			expect(titleOf(await drawn(surface, columns))).toBe(title);
+		}
+	}
+});
