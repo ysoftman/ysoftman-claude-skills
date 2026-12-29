@@ -142,6 +142,14 @@ approve 됐고 draft 가 아니며 CI 가 통과했거나 없으면 `⇢ ready: 
 | `everforest` | Everforest                                                                |
 | `matrix`     | Matrix Neon. 이 mod 가 만든 색으로, 매트릭스 비에 맞춘 검은 초록 바탕이다 |
 
+아래 그림은 같은 예시 내용을 테마별로 그린 것이다. 그림 위 이름이 `/summary theme` 에 넣는 이름이다.
+
+![mocha, tokyo, rosepine 테마](images/themes-1.png)
+
+![dracula, nord, kanagawa 테마](images/themes-2.png)
+
+![gruvbox, everforest, matrix 테마](images/themes-3.png)
+
 - 테마마다 패널의 색 자리 17개(바탕, 글자 3단계, 표면 3단계, 강조색 10개)를 채운다. 그 테마가 공개한 색을 쓰되, 테마에 없는 자리(분홍, 연보라 등)는 가장 가까운 색으로 채웠고 흐린 글자는 읽히도록 조금 밝혔다. 색은 `hooks/palettes.ts` 에 있다.
 - 패널 바탕도 테마를 따른다. 패널을 열 때 그 색으로 칠해 달라고 요청하고, 열려 있는 동안 테마를 바꾸면 다시 요청한다.
 - main 의 금빛 사자와 캐릭터의 눈, 살구색, 갈색은 테마가 바뀌어도 그대로다.
