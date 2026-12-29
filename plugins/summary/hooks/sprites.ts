@@ -19,11 +19,13 @@ const BROWN = "#b08968";
 // the main agent's alone: deeper than the chick's yellow, less red than the fox
 const GOLD = "#e5a50a";
 
+const EYE = "#1e1e2e";
+
 // what a pixel's letter paints, for every critter and prop; "b" is the
 // critter's own color and "." shows the pane
 const INK: Record<string, string> = {
 	d: C.surface1,
-	e: "#1e1e2e",
+	e: EYE,
 	l: ROSE,
 	w: C.text,
 	p: C.pink,
@@ -35,6 +37,8 @@ const INK: Record<string, string> = {
 	r: C.red,
 	u: C.blue,
 	t: C.green,
+	// the white of an eye, which its lid covers when shut
+	s: C.text,
 	// the lion's mane and crown
 	m: "#9a4f16",
 	k: "#fff1a8",
@@ -47,7 +51,7 @@ type Critter = {
 	// like the ones before first. None is close to its color or to what else it
 	// is drawn with: a rose cat would lose its belly
 	coats: string[];
-	// six rows of eight pixels, "e" its eyes
+	// six rows of eight pixels, "e" its eyes and "s" their whites
 	body: string[];
 	// the row under them, one a step
 	legs: [string, string];
@@ -88,7 +92,7 @@ export const CRITTERS: Critter[] = [
 		coats: [C.red, C.yellow, C.blue, C.peach, C.sky, C.mauve],
 		body: [
 			".bb..bb.",
-			"bwebbewb",
+			"bsebbesb",
 			"bbbbbbbb",
 			"bddddddb",
 			"bllllllb",
@@ -446,6 +450,18 @@ export const critterOf = (look: number) => {
 	return { ...critter, color: critter.coats[coat - 1] ?? critter.color };
 };
 
+// two colors mixed, `part` of the second
+const mix = (from: string, to: string, part: number) => {
+	const [a, b] = [rgb(from), rgb(to)];
+	const share = Math.min(1, Math.max(0, part));
+	const mixed = [16, 8, 0].reduce((sum, bits) => {
+		const x = (a >> bits) & 255;
+		const y = (b >> bits) & 255;
+		return sum | (Math.round(x + (y - x) * share) << bits);
+	}, 0);
+	return `#${mixed.toString(16).padStart(6, "0")}`;
+};
+
 // steps in a breath of the halo
 const BREATH = 2000 / FRAME_MS;
 
@@ -463,14 +479,7 @@ const haloAt = (x: number, y: number, glow: number) => {
 	if (far >= 1) {
 		return undefined;
 	}
-	const part = (1 - far) * glow;
-	const [from, to] = [rgb(PANE_BG), rgb(GOLD)];
-	const mixed = [16, 8, 0].reduce((sum, bits) => {
-		const a = (from >> bits) & 255;
-		const b = (to >> bits) & 255;
-		return sum | (Math.round(a + (b - a) * part) << bits);
-	}, 0);
-	return `#${mixed.toString(16).padStart(6, "0")}`;
+	return mix(PANE_BG, GOLD, (1 - far) * glow);
 };
 
 // The sprite's pixels at t, each a color or undefined for the pane's own.
@@ -482,6 +491,8 @@ export const spritePixels = (look: number, mood: Mood, t: number) => {
 	const top = isMove && step % 2 === 1 ? 0 : 1;
 	const isShut = mood === "idle" || (isMove && step % 14 === 0);
 	const body = mood === "killed" ? C.surface2 : critter.color;
+	// a shut eye is its lid: the body's own color, darker
+	const lid = mix(body, EYE, 0.4);
 	const grid = Array.from({ length: PIXEL_ROWS }, () =>
 		new Array<string | undefined>(SPRITE_COLUMNS).fill(undefined),
 	);
@@ -491,7 +502,11 @@ export const spritePixels = (look: number, mood: Mood, t: number) => {
 				const line = grid[y + r];
 				if (ink !== "." && line !== undefined && x + c < SPRITE_COLUMNS) {
 					line[x + c] =
-						ink === "b" ? body : ink === "e" && isShut ? INK.g : INK[ink];
+						ink === "b" || (ink === "s" && isShut)
+							? body
+							: ink === "e" && isShut
+								? lid
+								: INK[ink];
 				}
 			}
 		}

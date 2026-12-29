@@ -291,6 +291,53 @@ test("no two critters stand alike: their outlines differ in five pixels or more"
 	expect(alike).toEqual([]);
 });
 
+test("a shut eye is the critter's own color darkened, not gray, and covers its white", () => {
+	// the eyes of a critter at rest, which stands a pixel down
+	const eyes = (look: number, mood: Mood) => {
+		const grid = spritePixels(look, mood, 0);
+		return critterOf(look).body.flatMap((row, r) =>
+			[...row].flatMap((ink, c) => (ink === "e" ? [grid[r + 1]?.[c]] : [])),
+		);
+	};
+	const channels = (color = "") =>
+		[1, 3, 5].map((i) => Number.parseInt(color.slice(i, i + 2), 16));
+	const [open] = eyes(0, "done");
+	for (const look of [...Array(LOOKS).keys(), MAIN_LOOK]) {
+		expect(new Set(eyes(look, "done"))).toEqual(
+			new Set(eyes(look, "done").length > 0 ? [open] : []),
+		);
+		const { color } = critterOf(look);
+		for (const shut of eyes(look, "idle")) {
+			expect([look, shut === open, shut === C.overlay]).toEqual([
+				look,
+				false,
+				false,
+			]);
+			// between the open eye and the body channel by channel, so darker
+			// than the body and lighter than the eye
+			const [dark, lid, light] = [open, shut, color].map(channels);
+			for (const [i, value] of (lid ?? []).entries()) {
+				const ends = [dark?.[i] ?? 0, light?.[i] ?? 0];
+				expect(value).toBeGreaterThanOrEqual(Math.min(...ends));
+				expect(value).toBeLessThanOrEqual(Math.max(...ends));
+			}
+			const sum = (list: number[] = []) => list.reduce((a, b) => a + b, 0);
+			expect(sum(lid)).toBeGreaterThan(sum(dark));
+			expect(sum(lid)).toBeLessThan(sum(light));
+		}
+	}
+	// in another color the lid is another too
+	const cat = CRITTERS.findIndex((c) => c.name === "cat");
+	expect(eyes(cat + CRITTERS.length, "idle")).not.toEqual(eyes(cat, "idle"));
+	// the frog's eyes have whites, gone while it sleeps
+	const frog = CRITTERS.findIndex((c) => c.name === "frog");
+	const whites = (mood: Mood) =>
+		spritePixels(frog, mood, 0)
+			.flatMap((line) => line.slice(0, SPRITE_COLUMNS - 4))
+			.filter((color) => color === C.text).length;
+	expect([whites("done"), whites("idle")]).toEqual([2, 0]);
+});
+
 test("no color hides what else a critter is drawn with", () => {
 	// the cells painted like the body, left of what it holds
 	const bodyCells = (look: number) =>
