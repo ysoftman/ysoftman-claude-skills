@@ -12,9 +12,13 @@ ysoftman 의 Claude Code 개인 skills, agents, mods.
 | `rule-guard`      | 전역 `CLAUDE.md` 규칙을 어기는 도구 호출을 막는 mod                  | [README](plugins/rule-guard/README.md)   |
 | `summary`         | 세션에서 지금 무슨 일이 일어나고 있는지 한 패널에 모아 보여 주는 mod | [README](plugins/summary/README.md)      |
 
-`/summary theme <이름>` mocha, tokyo, rosepine 예시
+`/summary theme <이름>` 테마 9종 예시
 
 ![summary 패널: mocha, tokyo, rosepine 테마](plugins/summary/images/themes-1.png)
+
+![summary 패널: dracula, nord, kanagawa 테마](plugins/summary/images/themes-2.png)
+
+![summary 패널: gruvbox, everforest, matrix 테마](plugins/summary/images/themes-3.png)
 
 agents 카드 예시
 
