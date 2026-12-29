@@ -697,13 +697,13 @@ const finish = (
 			input_tokens: 50_000,
 			output_tokens: 8_000,
 			cache_creation_input_tokens: 0,
-			// what the cache served stays out of recent's count
+			// what the cache served stays out of recents's count
 			cache_read_input_tokens: 900_000,
 			model: "claude-opus-5-5",
 		},
 	}) as const;
 
-test("a finished main turn that used tools lands under recent as one summarized line", async ($, on) => {
+test("a finished main turn that used tools lands under recents as one summarized line", async ($, on) => {
 	const { ai, clock, shows } = await setup($, on);
 	await $.prompt.submit({
 		text: "최근 커밋 알려줘",
@@ -724,7 +724,7 @@ test("a finished main turn that used tools lands under recent as one summarized 
 	expect(ai.prompt).toContain("커밋했습니다");
 });
 
-test("a reply with no tool use or an interrupted turn adds nothing to recent", async ($, on) => {
+test("a reply with no tool use or an interrupted turn adds nothing to recents", async ($, on) => {
 	const { clock, shows } = await setup($, on);
 	await $.turn.complete(finish("m1", "네, 맞습니다."));
 	await $.tool.call({ tool: "Read", file_path: "/x" });
@@ -934,11 +934,11 @@ test("turn time always shows, drawing a sparkline of every main turn's duration"
 	expect(await shows(/^▁█▄▂$/)).toBe(true);
 	expect(await shows(/^turn time {2}4 turns · avg 4s · max 8s$/)).toBe(true);
 	expect(await shows(/^no turn yet$/)).toBe(false);
-	expect(await shows(/^recent$/)).toBe(true);
+	expect(await shows(/^recents$/)).toBe(true);
 });
 
 // the boxes while no cron is scheduled, in the order they stand
-const BOXES = ["recent", "commands", "git", "skills", "turn time"];
+const BOXES = ["recents", "commands", "git", "skills", "turn time"];
 
 test("boxes stand by how often they are read", async ($, on) => {
 	on("classic.Stop", () => ({}));
@@ -956,7 +956,7 @@ test("boxes stand by how often they are read", async ($, on) => {
 		const found = (
 			await ui.findAll({
 				type: "Text",
-				text: /^(scheduled|recent|commands|git|skills|mcp|rtk|turn time)$/,
+				text: /^(scheduled|recents|commands|git|skills|mcp|rtk|turn time)$/,
 			})
 		)
 			.filter((t) => t.props.bold === true)
@@ -989,7 +989,7 @@ test("boxes stand by how often they are read", async ($, on) => {
 	for (const surface of ["terminal", "desktop"] as const) {
 		expect(await titles(surface, 60)).toEqual([
 			"scheduled",
-			"recent",
+			"recents",
 			"commands",
 			"git",
 			"skills",
@@ -1002,7 +1002,7 @@ test("boxes stand by how often they are read", async ($, on) => {
 	for (const surface of ["terminal", "desktop"] as const) {
 		expect(await titles(surface, 60)).toEqual([
 			"scheduled",
-			"recent",
+			"recents",
 			"commands",
 			"git",
 			"skills",
@@ -1137,7 +1137,7 @@ const echo = async ($: Engine, n: number) => {
 const SUMMARY_LONG =
 	"요약이 길면 좁은 열에서 여러 줄로 나뉘고 아주아주긴단어도 칸 단위로 끊긴다";
 
-test("with recent of several lines a wheel over the list scrolls it, one over recent moves the pane", async ($, on) => {
+test("with recents of several lines a wheel over the list scrolls it, one over recents moves the pane", async ($, on) => {
 	const { ai, clock, historyAt, moves } = await setup($, on);
 	ai.text = SUMMARY_LONG;
 	await finishOne($, clock, "m1");
@@ -1145,14 +1145,14 @@ test("with recent of several lines a wheel over the list scrolls it, one over re
 	await echo($, HISTORY_ROWS + 2);
 	await draw($, 60);
 	// one column of 60: summary lines of 54 cells beside the mark, a row each,
-	// then its time; recent's title above them, a blank row and the commands
+	// then its time; recents's title above them, a blank row and the commands
 	// title under
 	const lines = wrap(SUMMARY_LONG, 60 - 2 - 2).length;
 	expect(lines).toBeGreaterThan(1);
 	const top = 2 + 1 + lines + 2 + 1;
 
 	// the summary's last line, the row above the list, and the row the list
-	// stood on above recent: the pane moves
+	// stood on above recents: the pane moves
 	for (const row of [2 + lines, top - 1, 3]) {
 		await wheel($, row);
 	}
@@ -1180,7 +1180,7 @@ test("with crons scheduled, the list moves down by scheduled's rows", async ($, 
 	});
 	await echo($, HISTORY_ROWS + 1);
 	await draw($, 100);
-	// scheduled: title, three crons, a blank row; recent of no work
+	// scheduled: title, three crons, a blank row; recents of no work
 	const top = 2 + 5 + 3 + 1;
 
 	await wheel($, top - 1);
@@ -1197,7 +1197,7 @@ test("agents at work, drawn under it, leave the list where it was", async ($, on
 	}
 	await echo($, HISTORY_ROWS + 1);
 	await draw($, 60);
-	// recent of no work
+	// recents of no work
 	const top = 2 + 3 + 1;
 
 	await wheel($, top - 1);
@@ -1225,7 +1225,7 @@ test("wrap breaks at spaces by terminal cells, a wide character taking two", () 
 	}
 });
 
-test("recent wraps its summaries itself, a row a line", async ($, on) => {
+test("recents wraps its summaries itself, a row a line", async ($, on) => {
 	const { ai, clock } = await setup($, on);
 	const long =
 		"요약이 길면 좁은 열에서 여러 줄로 나뉘고 아주아주아주아주아주아주긴단어도 칸 단위로 끊긴다";
@@ -1258,7 +1258,7 @@ test("recent wraps its summaries itself, a row a line", async ($, on) => {
 				(d) =>
 					d.props?.flexDirection === "column" &&
 					d.props?.paddingX !== undefined &&
-					titlesIn(d)[0] === "recent",
+					titlesIn(d)[0] === "recents",
 			);
 			// the title, then each item's lines and its time
 			const items = (box?.children ?? []).slice(1) as Drawn[];
@@ -1392,7 +1392,7 @@ test("a control character in a commit subject is left out, the pane still drawin
 	await $.command.run({ command: "summary", args: "" } as never);
 	expect(await shows(/^✓ 3f2a9c1 +2m bump the chart \(#12\)$/)).toBe(true);
 	expect(await shows(/^✓ 8908b32 +10m red fix$/)).toBe(true);
-	expect(await shows(/^recent$/)).toBe(true);
+	expect(await shows(/^recents$/)).toBe(true);
 	expect(await shows(/^turn time$/)).toBe(true);
 });
 
@@ -1433,7 +1433,7 @@ test("a git line too long for the title's row goes under it, the rule kept", asy
 	}
 });
 
-test("recent lists five rows, scheduled three at most", async ($, on) => {
+test("recents lists five rows, scheduled three at most", async ($, on) => {
 	on("classic.Stop", () => ({}));
 	await setup($, on);
 	for (const i of [1, 2, 3, 4, 5, 6, 7]) {

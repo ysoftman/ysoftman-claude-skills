@@ -150,7 +150,7 @@ const labelOf = (n: Drawn) => {
 		? "header"
 		: /^━+$/.test(s)
 			? "rule"
-			: (/^(commands|recent)/.exec(s)?.[1] ?? "other");
+			: (/^(commands|recents)/.exec(s)?.[1] ?? "other");
 };
 
 // a section in the tree: the column whose text starts with `title`
@@ -180,8 +180,8 @@ const drawnPane = async (ui: { drawn: () => Promise<unknown> }) => {
 	};
 };
 
-// The list's first row with recent of no work above it: the header and the
-// rule, recent's three rows (title, "no finished work yet", the blank one
+// The list's first row with recents of no work above it: the header and the
+// rule, recents's three rows (title, "no finished work yet", the blank one
 // under it), then the commands section's title.
 const LIST_TOP = 2 + 3 + 1;
 
@@ -469,7 +469,7 @@ test("the pane lists the commands Claude ran, ▼/▲ moving the five it shows",
 	}
 });
 
-test("the commands box stands right under recent, a failed command or not", async ($, on) => {
+test("the commands box stands right under recents, a failed command or not", async ($, on) => {
 	const { bash, pane } = setup($, on);
 	for (const command of ["ls", "false"]) {
 		await bash(command);
@@ -480,7 +480,7 @@ test("the commands box stands right under recent, a failed command or not", asyn
 			expect(labels.slice(0, 4)).toEqual([
 				"header",
 				"rule",
-				"recent",
+				"recents",
 				"commands",
 			]);
 		}

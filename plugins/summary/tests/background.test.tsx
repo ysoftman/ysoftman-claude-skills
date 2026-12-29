@@ -790,7 +790,7 @@ test("values stored while background work had a box of its own: tasks with no ti
 	await after.unmount();
 });
 
-test("background work has no box of its own: scheduled, recent, commands and git in their order", async ($, on) => {
+test("background work has no box of its own: scheduled, recents, commands and git in their order", async ($, on) => {
 	const { pane } = await setup($, on);
 	await $.classic.Stop({
 		stop_hook_active: false,
@@ -805,7 +805,7 @@ test("background work has no box of its own: scheduled, recent, commands and git
 			const titles = (
 				await ui.findAll({
 					type: "Text",
-					text: /^(background|scheduled|recent|commands|git)$/,
+					text: /^(background|scheduled|recents|commands|git)$/,
 				})
 			)
 				.filter((t) => t.props.bold === true)
@@ -814,7 +814,7 @@ test("background work has no box of its own: scheduled, recent, commands and git
 				["⠋ bun test --watch  bg 0s"],
 			]);
 			await ui.unmount();
-			expect(titles).toEqual(["scheduled", "recent", "commands", "git"]);
+			expect(titles).toEqual(["scheduled", "recents", "commands", "git"]);
 		}
 	}
 });
@@ -945,7 +945,7 @@ test("under a task's row the box shows the last line it wrote, read every ten se
 		expect((await drawnBox(ui)).tasks).toEqual([
 			["⠋ Run the benchmark  bg 20s", "[1/8] qwen 41.2 tok/s"],
 		]);
-		// dim under the row, as recent draws an item's time
+		// dim under the row, as recents draws an item's time
 		expect(
 			(await ui.find({ type: "Text", text: /^\[1\/8\] qwen/ }))?.props.color,
 		).toBe(C.overlay);
@@ -1354,7 +1354,7 @@ test("the wheel finds the list under the rows of background work, and counts the
 	await clock.advance(10_000);
 	// the pane drawn once, where the wheel then finds the list
 	await (await pane("terminal")).unmount();
-	// the header and the rule; recent of no work and the blank row under it;
+	// the header and the rule; recents of no work and the blank row under it;
 	// the commands title; a task with its output line and one without
 	const top = 2 + 3 + 1 + (2 + 1);
 

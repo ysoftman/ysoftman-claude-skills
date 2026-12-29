@@ -244,7 +244,7 @@ export const paneView = ({
 	const keycap = (k: string) => (
 		<Text backgroundColor={C.surface0} color={C.lavender}>{` ${k} `}</Text>
 	);
-	// recent's summaries in lines that fit beside the mark, a row each, so the
+	// recents's summaries in lines that fit beside the mark, a row each, so the
 	// rows above the commands list are known
 	const workLines = work.map((w) => wrap(w.text ?? "summarizing…", inner - 2));
 	// The shortcuts, under the rain: wrapped here, not by the surface, so that
@@ -332,7 +332,7 @@ export const paneView = ({
 	});
 	// The commands list's first row in the tree, for the wheel: the header and
 	// the rule a row each, then each section above the list with its title and
-	// the blank row under it: scheduled (a row a cron) and recent (a row a
+	// the blank row under it: scheduled (a row a cron) and recents (a row a
 	// summary line, one for each item's time), then the commands title and the
 	// rows of the background work it holds above the list.
 	onHistoryTop(
@@ -419,7 +419,7 @@ export const paneView = ({
 				</Box>
 			)}
 			<Box flexDirection="column" marginBottom={1} paddingX={1}>
-				{title("recent", C.green)}
+				{title("recents", C.green)}
 				{work.length === 0 && (
 					<Text color={C.overlay}>no finished work yet</Text>
 				)}
