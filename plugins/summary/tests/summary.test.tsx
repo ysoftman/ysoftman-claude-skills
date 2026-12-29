@@ -742,29 +742,15 @@ test("a summary the model cannot give falls back to the first line of the reply"
 	expect(await shows(/^커밋했습니다: 0a6d2da$/)).toBe(true);
 });
 
-test("alerts collect denied and failed tool calls until the next prompt", async ($, on) => {
+test("a denied or failed command shows in commands, with no box of its own", async ($, on) => {
 	const { fail, shows } = await setup($, on);
-	await $.agent.spawn(spawn("오타 검사", "typo-checker", { name: "typo" }));
 	fail.Bash = { deny: "standalone sleep is blocked" };
 	await $.tool.call({ tool: "Bash", command: "sleep 25" } as never);
-	fail.Grep = {
-		isError: true,
-		result: null,
-		text: "Exit code 2\nrg: bad regex",
-	};
-	await $.tool.call({ tool: "Grep", pattern: "(", agentId: "a1" } as never);
-	expect(await shows(/^alerts$/)).toBe(true);
-	expect(await shows(/^✗ \d+s ago +Bash {2}standalone sleep is blocked$/)).toBe(
-		true,
-	);
-	expect(await shows(/^✗ \d+s ago +Grep @typo {2}Exit code 2$/)).toBe(true);
-
-	await $.prompt.submit({
-		text: "next",
-		wait: false,
-		origin: { kind: "composer" },
-	});
-	expect(await shows(/^alerts$/)).toBe(false);
+	fail.Bash = { isError: true, result: null, text: "Exit code 1" };
+	await $.tool.call({ tool: "Bash", command: "false" } as never);
+	expect(await shows(/^■ sleep 25 {2}0s$/)).toBe(true);
+	expect(await shows(/^✗ false {2}0s$/)).toBe(true);
+	expect(await shows(/^alerts/)).toBe(false);
 });
 
 test("mcp lists servers newest first with calls, last tool and result", async ($, on) => {
@@ -1177,28 +1163,6 @@ test("with recent of several lines a wheel over the list scrolls it, one over re
 	await wheel($, top + HISTORY_ROWS - 1);
 	expect(historyAt()).toBe(2);
 	expect(moves).toHaveLength(3);
-});
-
-test("with the alerts box above, the list moves down by its rows", async ($, on) => {
-	const { ai, clock, fail, historyAt, moves } = await setup($, on);
-	ai.text = SUMMARY_LONG;
-	await finishOne($, clock, "m1");
-	// a failed call raises an alert
-	fail.Bash = { deny: "not now" };
-	await $.tool.call({ tool: "Bash", command: "rm -rf /" } as never);
-	delete fail.Bash;
-	// with the refused one, one more than the box shows
-	await echo($, HISTORY_ROWS);
-	await draw($, 60);
-	const lines = wrap(SUMMARY_LONG, 60 - 2 - 2).length;
-	// alerts of one alert under its title, a blank row, then recent
-	const top = 2 + 3 + 1 + lines + 2 + 1;
-
-	await wheel($, top - 3);
-	expect(moves).toHaveLength(1);
-	await wheel($, top);
-	expect(historyAt()).toBe(1);
-	expect(moves).toHaveLength(1);
 });
 
 test("with crons scheduled, the list moves down by scheduled's rows", async ($, on) => {

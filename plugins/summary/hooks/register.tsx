@@ -2,7 +2,6 @@ import type { ClassicHookInputs, EngineInterface, Register } from "claude-code";
 import { atom, read, update } from "claude-code";
 import type {
 	AgentRow,
-	Alert,
 	BackgroundTask,
 	CommandRun,
 	Commit,
@@ -72,8 +71,6 @@ const now = atom({ plugin: "summary", key: "now" } as const, 0);
 const recent = atom({ plugin: "summary", key: "recent" } as const, []);
 
 const dirty = atom({ plugin: "summary", key: "dirty" } as const, 0);
-
-const alerts = atom({ plugin: "summary", key: "alerts" } as const, []);
 
 const skillRuns = atom({ plugin: "summary", key: "runs" } as const, []);
 
@@ -360,31 +357,6 @@ const readGit = async ($: EngineInterface, root: string | undefined) => {
 	).length;
 	if ((await read($, dirty)) !== count) {
 		await update($, dirty, () => count);
-	}
-};
-
-const record = async (
-	$: EngineInterface,
-	tool: string,
-	agentId: string | undefined,
-	ran: { deny?: string; isError?: true; text?: string },
-) => {
-	const failed = ran.deny !== undefined || ran.isError === true;
-	if (failed && tool !== "SubagentHandback") {
-		const agent =
-			agentId === undefined
-				? undefined
-				: (await read($, agents)).find((a) => a.id === agentId)?.label;
-		const alert: Alert = {
-			at: await $.clock.now(),
-			tool,
-			reason: cut(
-				firstLine((ran.deny ?? ran.text ?? "").trim() || "error"),
-				120,
-			),
-			...(agent === undefined ? {} : { agent }),
-		};
-		await update($, alerts, (list) => [alert, ...list].slice(0, SHOWN));
 	}
 };
 
@@ -1198,7 +1170,6 @@ export const register: Register = (on) => {
 						),
 			next(e),
 		]);
-		await record($, tool, id, ran);
 		if (server !== undefined) {
 			await endMcp($, server, ran);
 		}
@@ -1374,9 +1345,6 @@ export const register: Register = (on) => {
 			// kept past the end, the place would hide the first of the agents to
 			// come
 			await scrollAgents($, cards.perRow, 0);
-			if ((await read($, alerts)).length > 0) {
-				await update($, alerts, () => []);
-			}
 		}
 		// The main session's word that background tasks are over; a teammate's
 		// go to that teammate, which leaves the output's closing line for them.
@@ -1504,7 +1472,6 @@ export const register: Register = (on) => {
 			uncommitted: await read($, dirty),
 			git: await read($, repo),
 			pr: await read($, pullRequest),
-			warnings: await read($, alerts),
 			tag: await read($, mainModel),
 			since: await read($, working),
 			background: (await read($, tasks)).filter(isRunning),

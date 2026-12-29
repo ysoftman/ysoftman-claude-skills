@@ -1,7 +1,6 @@
 import type { Elements, RenderInput } from "claude-code";
 import type {
 	AgentRow,
-	Alert,
 	BackgroundTask,
 	CommandRun,
 	MainAgent,
@@ -64,7 +63,6 @@ export type PaneValues = {
 	uncommitted: number;
 	git: RepoState;
 	pr: PullRequest | null;
-	warnings: Alert[];
 	tag: string;
 	since: number;
 	// the tasks still running in the background
@@ -132,7 +130,6 @@ export const paneView = ({
 	uncommitted,
 	git,
 	pr,
-	warnings,
 	tag,
 	since,
 	background,
@@ -335,13 +332,11 @@ export const paneView = ({
 	});
 	// The commands list's first row in the tree, for the wheel: the header and
 	// the rule a row each, then each section above the list with its title and
-	// the blank row under it: alerts (a row each), scheduled (a row a cron) and
-	// recent (a row a summary line, one for each item's time), then the
-	// commands title and the rows of the background work it holds above the
-	// list.
+	// the blank row under it: scheduled (a row a cron) and recent (a row a
+	// summary line, one for each item's time), then the commands title and the
+	// rows of the background work it holds above the list.
 	onHistoryTop(
 		2 +
-			(warnings.length > 0 ? 2 + warnings.length : 0) +
 			(scheduled.length > 0 ? 2 + cronsShown.length : 0) +
 			2 +
 			(work.length === 0
@@ -393,22 +388,6 @@ export const paneView = ({
 					<Text color={C.surface0}>{"━".repeat(inner - lit[1])}</Text>
 				</Text>
 			</Box>
-			{warnings.length > 0 && (
-				<Box flexDirection="column" marginBottom={1} paddingX={1}>
-					{title("alerts", C.red)}
-					{warnings.map((a) => (
-						<Text wrap="truncate-end">
-							<Text color={C.red}>✗</Text>{" "}
-							<Text color={C.overlay}>{`${ago(t - a.at)} ago`.padEnd(7)}</Text>{" "}
-							<Text color={C.peach}>{a.tool}</Text>
-							{a.agent !== undefined && (
-								<Text color={C.overlay}>{` @${a.agent}`}</Text>
-							)}
-							<Text color={C.subtext}>{`  ${a.reason}`}</Text>
-						</Text>
-					))}
-				</Box>
-			)}
 			{/* crons, only while there are some: what runs next leads */}
 			{scheduled.length > 0 && (
 				<Box flexDirection="column" marginBottom={1} paddingX={1}>

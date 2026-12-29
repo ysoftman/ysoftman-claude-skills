@@ -150,7 +150,7 @@ const labelOf = (n: Drawn) => {
 		? "header"
 		: /^━+$/.test(s)
 			? "rule"
-			: (/^(alerts|commands|recent)/.exec(s)?.[1] ?? "other");
+			: (/^(commands|recent)/.exec(s)?.[1] ?? "other");
 };
 
 // a section in the tree: the column whose text starts with `title`
@@ -331,23 +331,6 @@ test("a new command: the list at its top follows it, one scrolled down keeps its
 	expect(inView()).toEqual(echoes(HISTORY_ROWS));
 });
 
-test("the list sits below the alerts box while it shows", async ($, on) => {
-	const { bash, wheel, moves, offset, draw } = setup($, on);
-	// a failed call raises an alert
-	await bash("false");
-	for (let i = 0; i < HISTORY_ROWS; i++) {
-		await bash(`echo ${i}`);
-	}
-	await draw();
-
-	await wheel(LIST_TOP, 1);
-	expect(moves).toHaveLength(1);
-	// the alerts box: two borders, its title and the alert
-	await wheel(LIST_TOP + 4, 1);
-	expect(moves).toHaveLength(1);
-	expect(offset()).toBe(1);
-});
-
 test("a pointer row counts from the pane window's first row", async ($, on) => {
 	const { bash, wheel, moves, offset, draw } = setup($, on);
 	for (let i = 0; i < MORE; i++) {
@@ -486,28 +469,21 @@ test("the pane lists the commands Claude ran, ▼/▲ moving the five it shows",
 	}
 });
 
-test("the commands box stands right under recent, the alerts above both", async ($, on) => {
+test("the commands box stands right under recent, a failed command or not", async ($, on) => {
 	const { bash, pane } = setup($, on);
-	await bash("ls");
-	const order = async (surface: "terminal" | "desktop", alerts: boolean) => {
-		const ui = await pane(surface);
-		const { labels } = await drawnPane(ui);
-		await ui.unmount();
-		expect(labels.slice(0, alerts ? 5 : 4)).toEqual([
-			"header",
-			"rule",
-			...(alerts ? ["alerts"] : []),
-			"recent",
-			"commands",
-		]);
-	};
-	for (const surface of ["terminal", "desktop"] as const) {
-		await order(surface, false);
-	}
-	// each failed call raises an alert
-	await bash("false");
-	for (const surface of ["terminal", "desktop"] as const) {
-		await order(surface, true);
+	for (const command of ["ls", "false"]) {
+		await bash(command);
+		for (const surface of ["terminal", "desktop"] as const) {
+			const ui = await pane(surface);
+			const { labels } = await drawnPane(ui);
+			await ui.unmount();
+			expect(labels.slice(0, 4)).toEqual([
+				"header",
+				"rule",
+				"recent",
+				"commands",
+			]);
+		}
 	}
 });
 

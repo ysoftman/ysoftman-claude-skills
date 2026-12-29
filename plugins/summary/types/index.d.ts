@@ -33,13 +33,6 @@ export type WorkItem = {
 	answer?: string;
 };
 
-export type Alert = {
-	at: number;
-	tool: string;
-	reason: string;
-	agent?: string;
-};
-
 export type SkillRun = {
 	skills: string[];
 	model: string;
@@ -152,7 +145,6 @@ declare module "claude-code" {
 			now: number;
 			recent: WorkItem[];
 			dirty: number;
-			alerts: Alert[];
 			runs: SkillRun[];
 			model: string;
 			shown: boolean;
