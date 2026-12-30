@@ -2421,3 +2421,55 @@ test("skills and mcp stand side by side in a pane wide enough, one under the oth
 		}
 	}
 });
+
+test("the engine's agent rows hide only while the pane shows", async ($, on) => {
+	const drawn: boolean[] = [];
+	on("ui.render", { component: "AgentRow" }, ($$, e) => {
+		drawn.push(e.props.isHidden);
+		const { Text } = $$.ui.resolve(e);
+		return <Text>row</Text>;
+	});
+	const { clock, hidden } = await setup($, on);
+	const isRowHidden = async () => {
+		const ui = await $.ui.mount({
+			plugin: "summary",
+			surface: "terminal",
+			component: "AgentRow",
+			requestId: "a1",
+			props: {
+				id: "a1",
+				type: "reviewer",
+				description: "PR 리뷰",
+				status: "running",
+				kind: "local_agent",
+				taskStatus: "running",
+				label: "PR 리뷰",
+				startTime: 0,
+				cwd: "/",
+				tokenCount: 0,
+				tokenSamples: [],
+				hasRow: true,
+				rowIds: ["a1"],
+				isHidden: false,
+			},
+		});
+		await ui.unmount();
+		return drawn.at(-1);
+	};
+	const toggle = () => $.command.run({ command: "summary", args: "" } as never);
+
+	expect(await isRowHidden()).toBe(false);
+	await toggle();
+	expect(await isRowHidden()).toBe(true);
+
+	// behind another pane's tab
+	hidden.add("summary");
+	await clock.advance(5_000);
+	expect(await isRowHidden()).toBe(false);
+	hidden.delete("summary");
+	await clock.advance(5_000);
+	expect(await isRowHidden()).toBe(true);
+
+	await toggle();
+	expect(await isRowHidden()).toBe(false);
+});

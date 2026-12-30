@@ -1588,6 +1588,13 @@ export const register: Register = (on) => {
 		return next({ ...e, props: { ...e.props, tail } });
 	});
 
+	// the pane's agent cards already show what these rows do
+	on("ui.render", { component: "AgentRow" }, async ($, e, next) =>
+		(await read($, paneShown))
+			? next({ ...e, props: { ...e.props, isHidden: true } })
+			: next(e),
+	);
+
 	on("ui.render", { component: "Pane", requestId: PANE }, async ($, e) => {
 		paneTop = e.props.scroll.offset;
 		// read here, so a theme picked draws the pane again in its colors
