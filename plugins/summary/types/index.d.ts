@@ -102,6 +102,8 @@ export type TurnMark = {
 	// what its last call answered with; absent from one stored before the bars
 	// had colors by model
 	model?: string;
+	// a subagent's; the main card's time is the last one without it
+	isAgent?: true;
 };
 
 // a Bash command Claude ran; result is absent while it runs

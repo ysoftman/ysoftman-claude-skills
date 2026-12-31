@@ -463,7 +463,12 @@ export const paneView = ({
 	const perRow = cardColumns(inner);
 	// the main agent first, then its subagents
 	const crew = [
-		mainRow({ since, last: marks.at(-1)?.ms ?? 0, tag, ...main }),
+		mainRow({
+			since,
+			last: marks.findLast((m) => m.isAgent !== true)?.ms ?? 0,
+			tag,
+			...main,
+		}),
 		...list,
 	];
 	const cards = cardRows(crew, inner);
@@ -485,7 +490,7 @@ export const paneView = ({
 	const belowRtk =
 		cardsFromEnd +
 		1 +
-		(titleRows("turn time", turnStats, inner) +
+		(titleRows("model time", turnStats, inner) +
 			(spark.length === 0 ? 1 : SPARK_ROWS) +
 			1);
 	const rtkFromEnd = belowRtk + 1 + rtkShown.length;
@@ -918,7 +923,7 @@ export const paneView = ({
 				</Box>
 			)}
 			<Box flexDirection="column" marginBottom={1} paddingX={1}>
-				{title("turn time", C.sky, turnStats)}
+				{title("model time", C.sky, turnStats)}
 				{spark.length === 0 ? (
 					<Text color={C.overlay}>no turn yet</Text>
 				) : (

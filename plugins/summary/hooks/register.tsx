@@ -1377,6 +1377,18 @@ export const register: Register = (on) => {
 		}
 		if (id !== undefined) {
 			await closeAgentRuns($, [id], RUN_END[e.reason]);
+			// what answered, or what it was started on when nothing did
+			const model =
+				e.usage === undefined
+					? (await read($, agents)).find((a) => a.id === id)?.model
+					: short(e.usage.model);
+			const mark: TurnMark = {
+				ms: e.durationMs,
+				ok: e.reason === "answer",
+				isAgent: true,
+				...(model === undefined ? {} : { model }),
+			};
+			await update($, turns, (list) => [...list, mark].slice(-TURNS_MAX));
 			await refreshGit($, root);
 		}
 		if (id === undefined) {

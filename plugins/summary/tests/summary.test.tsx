@@ -581,12 +581,12 @@ test("matrix rain falls on the bottom edge of the pane, over the shortcuts, only
 	};
 	const root = (await ui.drawn()) as unknown as Node;
 	// docked: the pane takes its full height, and a spacer between the agents,
-	// right under turn time, and the rain pushes that one down
+	// right under model time, and the rain pushes that one down
 	expect(root.props.minHeight).toBe(PANE.props.scroll.bodyRows);
 	expect(root.children.at(-3)?.props.flexGrow).toBe(1);
 	const textOf = (n: Node | string): string =>
 		typeof n === "string" ? n : (n.children ?? []).map(textOf).join("");
-	expect(textOf(root.children.at(-5) ?? "")).toMatch(/^turn time/);
+	expect(textOf(root.children.at(-5) ?? "")).toMatch(/^model time/);
 	expect(textOf(root.children.at(-4) ?? "")).toMatch(/^agents/);
 	const raster = root.children.at(-2);
 	expect(raster?.type).toBe("Raster");
@@ -1084,9 +1084,9 @@ test("scheduled lists the crons the last stop reported, only while there are som
 	expect(await shows(/^scheduled/)).toBe(false);
 });
 
-test("turn time always shows, drawing a bar three rows high at most for every main turn", async ($, on) => {
+test("model time always shows, drawing a bar three rows high at most for every main turn", async ($, on) => {
 	const { shows } = await setup($, on);
-	expect(await shows(/^turn time$/)).toBe(true);
+	expect(await shows(/^model time$/)).toBe(true);
 	expect(await shows(/^no turn yet$/)).toBe(true);
 	for (const [i, ms] of [1_000, 8_000, 4_000].entries()) {
 		await $.turn.complete({ ...finish(`t${i}`, ""), durationMs: ms });
@@ -1106,7 +1106,7 @@ test("turn time always shows, drawing a bar three rows high at most for every ma
 	const textOf = (n: Node | string): string =>
 		typeof n === "string" ? n : (n.children ?? []).map(textOf).join("");
 	const box = kids((await ui.drawn()) as unknown as Node).find((b) =>
-		textOf(b).startsWith("turn time"),
+		textOf(b).startsWith("model time"),
 	);
 	const rows = kids(kids(kids(box).at(-1))[0]);
 	expect(rows.map(textOf)).toEqual([" █  ", " █▄ ", "▃██▆"]);
@@ -1123,13 +1123,13 @@ test("turn time always shows, drawing a bar three rows high at most for every ma
 	]);
 	expect(kids(kids(box).at(-1))).toHaveLength(1);
 	await ui.unmount();
-	expect(await shows(/^turn time {2}4 turns · avg 4s · max 8s$/)).toBe(true);
+	expect(await shows(/^model time {2}4 turns · avg 4s · max 8s$/)).toBe(true);
 	expect(await shows(/^no turn yet$/)).toBe(false);
 	expect(await shows(/^recents$/)).toBe(true);
 });
 
 // the boxes while no cron is scheduled, in the order they stand
-const BOXES = ["recents", "commands", "git", "skills", "turn time"];
+const BOXES = ["recents", "commands", "git", "skills", "model time"];
 
 test("boxes stand by how often they are read", async ($, on) => {
 	on("classic.Stop", () => ({}));
@@ -1147,7 +1147,7 @@ test("boxes stand by how often they are read", async ($, on) => {
 		const found = (
 			await ui.findAll({
 				type: "Text",
-				text: /^(scheduled|recents|commands|git|skills|mcp|rtk|turn time)$/,
+				text: /^(scheduled|recents|commands|git|skills|mcp|rtk|model time)$/,
 			})
 		)
 			.filter((t) => t.props.bold === true)
@@ -1185,7 +1185,7 @@ test("boxes stand by how often they are read", async ($, on) => {
 			"git",
 			"skills",
 			"mcp",
-			"turn time",
+			"model time",
 		]);
 	}
 	rtk.reply = RTK_GAIN;
@@ -1199,7 +1199,7 @@ test("boxes stand by how often they are read", async ($, on) => {
 			"skills",
 			"mcp",
 			"rtk",
-			"turn time",
+			"model time",
 		]);
 	}
 });
@@ -1459,7 +1459,7 @@ test("recents gives each item one row, a long summary taking the place of its to
 	}
 });
 
-test("turn time draws the latest turns that fit the pane", async ($, on) => {
+test("model time draws the latest turns that fit the pane", async ($, on) => {
 	await setup($, on);
 	for (const i of Array.from({ length: 70 }, (_, n) => n)) {
 		await $.turn.complete({
@@ -1583,7 +1583,7 @@ test("a control character in a commit subject is left out, the pane still drawin
 	);
 	expect(await shows(/^✓ 8908b32 red fix {2}10m ago$/)).toBe(true);
 	expect(await shows(/^recents$/)).toBe(true);
-	expect(await shows(/^turn time$/)).toBe(true);
+	expect(await shows(/^model time$/)).toBe(true);
 });
 
 test("a git line too long for the title's row goes under it, the rule kept", async ($, on) => {
@@ -2245,7 +2245,7 @@ test("a commit subject too long for its row is cut, the time after it kept", asy
 	}
 });
 
-test("turn time colors each turn's bar by its model, the models named beside them", async ($, on) => {
+test("model time colors each turn's bar by its model, the models named beside them", async ($, on) => {
 	await setup($, on);
 	const turn = async (id: string, model: string, reason?: "aborted") => {
 		for await (const _ of $.turn.step({
@@ -2301,6 +2301,60 @@ test("turn time colors each turn's bar by its model, the models named beside the
 			["opus", C.peach],
 			["sonnet", C.blue],
 		]);
+	}
+});
+
+test("model time draws the subagents' turns too, the main card keeping its own time", async ($, on) => {
+	const { shows } = await setup($, on);
+	for await (const _ of $.turn.step({
+		turnId: "t1",
+		index: 0,
+		model: "claude-opus-5-6",
+		messageCount: 1,
+	})) {
+	}
+	await $.turn.complete({ ...finish("t1", ""), durationMs: 65_000 });
+	const sub = async (agentId: string, model: string) => {
+		const done = finish(`s-${agentId}`, "");
+		await $.turn.complete({
+			...done,
+			agentId,
+			durationMs: 65_000,
+			usage: { ...done.usage, model },
+		});
+	};
+	await sub("a8", "claude-haiku-5-5");
+	await sub("a9", "claude-sonnet-5-6");
+	// one that ended before anything answered: the model it was started on
+	const ran = await $.agent.spawn(spawn("PR 리뷰", "reviewer"));
+	const { usage: _, ...dead } = finish("s-dead", "", "aborted");
+	await $.turn.complete({
+		...dead,
+		agentId: ran.agentId as string,
+		durationMs: 7_000,
+	});
+
+	expect(await shows(/^model time {2}4 turns · /)).toBe(true);
+	for (const surface of ["terminal", "desktop"] as const) {
+		const ui = await $.ui.mount({ plugin: "summary", surface, ...PANE });
+		const bars = (await ui.findAll({ type: "Text", text: /^█$/ })).filter(
+			(d) => d.children?.length === 1 && d.props.color !== undefined,
+		);
+		const names = await ui.findAll({
+			type: "Text",
+			text: /^(fable|opus|sonnet|haiku)$/,
+		});
+		const main = await ui.find({ type: "Text", text: /^1m0?5s opus/ });
+		await ui.unmount();
+		expect(bars.slice(0, 3).map((d) => d.props.color)).toEqual([
+			C.peach,
+			C.teal,
+			C.blue,
+		]);
+		expect(names.map((d) => d.text)).toEqual(
+			expect.arrayContaining(["haiku", "opus", "sonnet"]),
+		);
+		expect(main).toBeDefined();
 	}
 });
 
