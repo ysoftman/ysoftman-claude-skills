@@ -33,6 +33,7 @@ Input: $ARGUMENTS
 ## 작업 방침
 
 - **병렬 우선, 개수 상한 없음.** 동시에 시작할 수 있는 독립 subtask 는 subtask 마다 teammate 를 하나씩 붙여 한꺼번에 띄운다. teammate 수에 상한을 두지 않으며, 같은 파일을 둘 이상이 수정하지 않는 범위에서 더 잘게 쪼개 빨리 끝낼 수 있으면 더 많이 띄운다. 토큰 비용보다 처리 속도를 우선하라는 사용자 지시이므로 런타임 기본 지침("애매하면 띄우지 마라")보다 이 방침을 따른다.
+- **모델은 subtask 난이도에 맞춘다.** `model` 없이 띄운 teammate 는 메인 세션의 모델을 그대로 상속해 단순 작업도 비싼 모델로 돈다. teammate 수는 줄이지 않고, 비용은 2단계 "모델 선택" 표로 줄인다.
 - **재사용은 idle 일 때만.** `ListAgents` 에 idle 이거나 완료된 teammate 가 있고 역할이 맞으면 `SendMessage` 로 재브리핑한다. 재사용할 teammate 가 비기를 기다리느라 독립 subtask 를 직렬로 미루지 않는다 — 없으면 바로 새로 만든다.
 - **메인은 위임에 집중.** 메인의 기본 역할은 사용자 응답, 조율, 모니터링, 최종 통합이다. 파일을 수정하는 요청이면 크기와 무관하게 위임이 기본값 — "간단해 보여서 직접 처리"는 허용하지 않는다. 메인이 직접 맡는 경우는 아래로 한정한다.
   - 한두 문장으로 끝나는 답변, 상태 보고, ownership/backlog 조정
@@ -56,9 +57,10 @@ Input: $ARGUMENTS
 | 관심사 기준 | 같은 코드를 다른 관점에서 분석 | 코드 리뷰 → security, quality, test-coverage |
 | 파이프라인 기준 | 순차 단계를 병렬 준비 | 배포 준비 → lint 수정 + 테스트 작성 + 문서 업데이트 |
 
-배정 전에 소유권 표를 만든다. 컬럼은 `subtask`, `teammate`, `edit scope`, `no-touch scope`, `done criteria`, `status`(queued / running / done / blocked / failed), `depends on`.
+배정 전에 소유권 표를 만든다. 컬럼은 `subtask`, `teammate`, `model`, `edit scope`, `no-touch scope`, `done criteria`, `status`(queued / running / done / blocked / failed), `depends on`.
 
 - teammate 들은 같은 작업 트리를 공유하므로 같은 파일을 두 명 이상이 수정하면 서로의 변경을 덮어쓴다. 소유권이 겹치거나 불명확하면 배정 전에 메인이 범위를 조정한다.
+- `model` 칸은 모든 행에 `haiku` / `sonnet` / `상속` / `agent 정의` 중 하나로 채운다. 기준은 2단계 "모델 선택" 표를 따른다.
 - 작업량을 균등하게 나눈다. 한 명이 파일 10개, 다른 한 명이 1개면 비효율적이다.
 - `teammate` 가 비어 있는 항목은 backlog 로 본다. 메인이 맡는 항목은 `main` 으로 표시하고 직접 처리하는 이유를 남긴다.
 - 인자가 비어 있고 대화 맥락으로도 작업을 알 수 없을 때만 무엇을 병렬화할지 사용자에게 묻는다.
@@ -68,13 +70,31 @@ Input: $ARGUMENTS
 각 subtask 에 아래 단계를 적용한다:
 
 1. 소유권 표에 행을 추가한다 (`TaskCreate` 가 있으면 함께 만든다)
-2. `ListAgents` 로 재사용 가능한 teammate 를 찾는다 — 있으면 `SendMessage` 로 새 브리프를 보낸다
-3. 없거나 역할상 재사용이 부적절하면 `Agent` 로 새로 만든다 (`name` 필수). 작업 유형이 아래에 해당하면 `general-purpose` 대신 해당 `subagent_type` 을 쓴다:
+2. `ListAgents` 로 재사용 가능한 teammate 를 찾는다 — 역할과 `model` 칸이 모두 맞으면 `SendMessage` 로 새 브리프를 보낸다. `SendMessage` 로는 모델을 바꿀 수 없으므로 `model` 이 다르면 새로 만든다
+3. 없거나 역할상 재사용이 부적절하면 `Agent` 로 새로 만든다 (`name` 필수, `model` 은 소유권 표의 값). 작업 유형이 아래에 해당하면 `general-purpose` 대신 해당 `subagent_type` 을 쓴다:
    - 코드 리뷰 / 변경사항 검토 → `ysoftman-agents:reviewer`
    - 웹 검색 / 라이브러리 비교 / 외부 문서 조회 → `ysoftman-agents:researcher`
 4. 소유권 표의 `teammate`·`status` 를 갱신한다 (`TaskUpdate` 가 있으면 `owner` 도 배정한다)
 
 `ListAgents` 를 한 번 확인한 뒤, 의존성 없는 subtask 들의 재사용 `SendMessage` 와 신규 `Agent` 호출을 모두 한 응답에 모아 동시에 시작한다. 하나씩 띄우고 결과를 기다리지 않는다.
+
+#### 모델 선택
+
+위에서부터 읽어 처음 맞는 행을 쓴다.
+
+| subtask | `model` 칸 | `Agent` 호출 |
+|---|---|---|
+| `ysoftman-agents:*` 처럼 정의에 모델이 지정된 agent | `agent 정의` | `model` 생략 |
+| 설계나 방법을 teammate 가 정해야 함, 원인을 모르는 버그, 모듈 간 인터페이스 변경, 보안·최종 검토 | `상속` | `model` 생략 |
+| 파일을 고치지 않고 정해진 것만 수집·실행: 파일 목록, 값 추출, 명령 실행 결과 보고 | `haiku` | `model: "haiku"` |
+| 방법과 완료 조건을 브리프에 다 적을 수 있는 작업: 기존 패턴을 다른 파일에 반복 적용, 문서 갱신, 정해진 케이스의 테스트 추가, lint 수정 | `sonnet` | `model: "sonnet"` |
+| 어느 행에도 맞지 않음 | `상속` | `model` 생략 |
+
+- 사용자가 모델을 지정하면 그 지정이 우선이다.
+- 표의 모델이 메인 세션의 모델보다 비싸면 `상속` 으로 바꾼다.
+- 같은 패턴을 여러 파일에 적용하는 작업은 첫 파일을 `상속` 으로 끝내 패턴을 확정하고, 나머지는 그 결과를 브리프에 담아 `sonnet` 으로 한꺼번에 띄운다.
+
+#### 브리프
 
 teammate 는 현재 대화 이력을 전혀 공유하지 않는다. 방금 합류한 동료에게 브리핑하듯 아래 구조로 쓴다. 컨텍스트가 부족하면 엉뚱한 방향으로 작업하거나 되묻느라 시간을 버린다.
 
@@ -95,7 +115,7 @@ teammate 는 현재 대화 이력을 전혀 공유하지 않는다. 방금 합�
 
 ### 3. 연속 스케줄링
 
-선행 작업에 의존해 바로 시작할 수 없는 subtask 는 backlog 에 둔다. batch 전체가 끝날 때까지 기다리지 않는다 — 하나가 완료되면 변경 파일, 실패 여부, ownership 충돌 가능성만 짧게 확인한 뒤 backlog 에서 의존성이 풀린 subtask 를 바로 배정한다. 역할이 맞고 4단계 재사용 금지 조건에 걸리지 않는 idle teammate 에게는 `SendMessage` 로 보내고, 나머지는 `Agent` 로 새로 띄워 같은 응답에서 함께 시작한다.
+선행 작업에 의존해 바로 시작할 수 없는 subtask 는 backlog 에 둔다. batch 전체가 끝날 때까지 기다리지 않는다 — 하나가 완료되면 변경 파일, 실패 여부, ownership 충돌 가능성만 짧게 확인한 뒤 backlog 에서 의존성이 풀린 subtask 를 바로 배정한다. 역할과 `model` 이 맞고 4단계 재사용 금지 조건에 걸리지 않는 idle teammate 에게는 `SendMessage` 로 보내고, 나머지는 `Agent` 로 새로 띄워 같은 응답에서 함께 시작한다.
 
 teammate 완료 알림을 받을 때마다 소유권 표를 확인한다 — 알림을 기다리며 주기적으로 폴링하지 않는다. 의존성이 풀린 queued subtask 가 시작되지 않은 채 남아 있는 것은 예외 상황이므로 충돌·의존성·실패 같은 구체적 이유를 사용자에게 설명한다.
 
@@ -151,7 +171,7 @@ teammate 는 작업 종료 시 아래 형식으로 보고해야 한다.
 
 | 상황 | 대응 |
 |---|---|
-| teammate 작업 실패 | 실패 원인과 추가 컨텍스트를 정리해 `SendMessage` 로 재지시하거나 범위를 좁힌다. 재지시한 뒤에도 같은 원인으로 다시 실패하면 새 teammate 로 교체한다 |
+| teammate 작업 실패 | 실패 원인과 추가 컨텍스트를 정리해 `SendMessage` 로 재지시하거나 범위를 좁힌다. 재지시한 뒤에도 같은 원인으로 다시 실패하면 한 단계 높은 모델(`haiku` → `sonnet` → `상속`)의 새 teammate 로 교체한다 |
 | 파일 충돌 | 한쪽을 먼저 완료시킨 뒤 다른 쪽에 변경된 상태를 `SendMessage` 로 알린다 |
 | 작업 간 의존성 발견 | 선행 완료 후 결과와 필요한 정보를 `SendMessage` 로 전달한다 |
 | 응답 없음 | `ListAgents` 로 상태 확인 → busy 면 대기, 목록에 없으면 같은 이름으로 `SendMessage`(transcript 에서 재개) |
